@@ -228,15 +228,50 @@ replace(
     optional=True,
 )
 
-# 9. Avoid unnecessary swapchain image bloat when driver minImageCount >= 3 (Adreno 8xx / Android 16)
+# 9. Android: ignore VK_SUBOPTIMAL_KHR (landscape preTransform mismatch) and cap swapchain image bloat
 replace(
     "src/dxvk/dxvk_presenter.cpp",
-    "    if (presentMode != VK_PRESENT_MODE_IMMEDIATE_KHR)\n      count = caps.minImageCount + 1;",
-    "    if (presentMode != VK_PRESENT_MODE_IMMEDIATE_KHR && count < 3)\n      count = caps.minImageCount + 1;",
-    optional=True,
+    """    if (m_acquireStatus != VK_SUCCESS && m_swapchain)
+      Logger::info(str::format("Presenter: Got ", m_acquireStatus, ", recreating swapchain"));
+
+    // If the swap chain is out of date, recreate it and retry. It
+    // is possible that we do not get a new swap chain here, e.g.
+    // because the window is minimized.
+    if (m_acquireStatus != VK_SUCCESS || !m_swapchain) {""",
+    """    if (m_acquireStatus != VK_SUCCESS && m_acquireStatus != VK_SUBOPTIMAL_KHR && m_swapchain)
+      Logger::info(str::format("Presenter: Got ", m_acquireStatus, ", recreating swapchain"));
+
+    // On Android landscape surfaces, VK_SUBOPTIMAL_KHR is returned every frame due to
+    // IDENTITY preTransform vs compositor rotation. Only recreate on actual errors.
+    if ((m_acquireStatus != VK_SUCCESS && m_acquireStatus != VK_SUBOPTIMAL_KHR) || !m_swapchain) {""",
+)
+replace(
+    "src/dxvk/dxvk_presenter.cpp",
+    """    if (status == VK_SUCCESS) {
+      PresenterSync& nextSync = m_semaphores.at(m_frameIndex);""",
+    """    if (status == VK_SUCCESS || status == VK_SUBOPTIMAL_KHR) {
+      PresenterSync& nextSync = m_semaphores.at(m_frameIndex);""",
+)
+replace(
+    "src/dxvk/dxvk_presenter.cpp",
+    """    if (status != VK_SUCCESS) {
+      Logger::info(str::format("Presenter: Got ", status, ", recreating swapchain"));
+
+      m_dirtySwapchain = true;
+    }""",
+    """    if (status != VK_SUCCESS && status != VK_SUBOPTIMAL_KHR) {
+      Logger::info(str::format("Presenter: Got ", status, ", recreating swapchain"));
+
+      m_dirtySwapchain = true;
+    }""",
+)
+replace(
+    "src/dxvk/dxvk_presenter.cpp",
+    "    uint32_t count = options.minSwapchainLatency ? minImageCount : (minImageCount + 1);",
+    "    uint32_t count = (options.minSwapchainLatency || minImageCount >= 3u) ? minImageCount : (minImageCount + 1);",
 )
 
-# 10. Android/ARM64: portable prefetch shim (no x86 <xmmintrin.h>) and 32 MiB chunk cap
+# 10. Android/ARM64: portable prefetch shim, 32 MiB chunk cap, AND thread-safety lock in import*Resource()
 replace(
     "src/dxvk/dxvk_memory.cpp",
     "#include <xmmintrin.h>",
@@ -248,12 +283,209 @@ replace(
     "VkDeviceSize chunkSize = 32u << 20;",
     optional=True,
 )
+replace(
+    "src/dxvk/dxvk_memory.cpp",
+    """  Rc<DxvkResourceAllocation> DxvkMemoryAllocator::importBufferResource(
+    const VkBufferCreateInfo&         createInfo,
+    const DxvkAllocationInfo&         allocationInfo,
+    const DxvkBufferImportInfo&       importInfo) {
+    Rc<DxvkResourceAllocation> allocation = m_allocationPool.create(this, nullptr);""",
+    """  Rc<DxvkResourceAllocation> DxvkMemoryAllocator::importBufferResource(
+    const VkBufferCreateInfo&         createInfo,
+    const DxvkAllocationInfo&         allocationInfo,
+    const DxvkBufferImportInfo&       importInfo) {
+    std::unique_lock lock(m_mutex);
+    Rc<DxvkResourceAllocation> allocation = m_allocationPool.create(this, nullptr);""",
+)
+replace(
+    "src/dxvk/dxvk_memory.cpp",
+    """  Rc<DxvkResourceAllocation> DxvkMemoryAllocator::importImageResource(
+    const VkImageCreateInfo&          createInfo,
+    const DxvkAllocationInfo&         allocationInfo,
+          VkImage                     imageHandle) {
+    Rc<DxvkResourceAllocation> allocation = m_allocationPool.create(this, nullptr);""",
+    """  Rc<DxvkResourceAllocation> DxvkMemoryAllocator::importImageResource(
+    const VkImageCreateInfo&          createInfo,
+    const DxvkAllocationInfo&         allocationInfo,
+          VkImage                     imageHandle) {
+    std::unique_lock lock(m_mutex);
+    Rc<DxvkResourceAllocation> allocation = m_allocationPool.create(this, nullptr);""",
+)
 
 # 11. Single shared library: avoid duplicate Logger::s_instance between d3d11_main and dxgi_main
 replace(
     "src/dxgi/dxgi_main.cpp",
     '  Logger Logger::s_instance("dxgi.log");\n',
     '  // logger instance: see d3d11_main.cpp (single library)\n',
+)
+
+# 12. Quiet harmless stubbed EDID metadata warning
+replace(
+    "src/dxgi/dxgi_output.cpp",
+    'Logger::err("DXGI: Failed to parse display metadata + colorimetry info, using blank.");',
+    'Logger::info("DXGI: Using default display metadata on Android WSI.");',
+)
+
+# 13. Persistent on-disk VkPipelineCache for DXVK 2.6.9 (saves compiled GPU binaries across restarts)
+replace(
+    "src/dxvk/dxvk_device.h",
+    """    void waitForIdle();
+    
+  private:""",
+    """    void waitForIdle();
+
+    VkPipelineCache hpPipelineCache() const { return m_hpPipeCache; }
+    void saveHpPipelineCache();
+    
+  private:""",
+)
+replace(
+    "src/dxvk/dxvk_device.h",
+    """    Rc<vk::DeviceFn>            m_vkd;
+    D3DKMT_HANDLE               m_kmtLocal = 0;""",
+    """    Rc<vk::DeviceFn>            m_vkd;
+    VkPipelineCache             m_hpPipeCache = VK_NULL_HANDLE;
+    D3DKMT_HANDLE               m_kmtLocal = 0;
+    static VkPipelineCache initHpPipelineCache(const Rc<vk::DeviceFn>& vkd);""",
+)
+replace(
+    "src/dxvk/dxvk_device.cpp",
+    '#include "framepacer/dxvk_framepacer.h"\n',
+    """#include "framepacer/dxvk_framepacer.h"
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+extern "C" const char* hp_userdir(void);
+static dxvk::DxvkDevice* g_hpPipeCacheDev = nullptr;
+static dxvk::mutex g_hpPipeCacheMu;
+extern "C" void hp_dxvk_save_pipeline_cache(void) {
+  std::lock_guard<dxvk::mutex> lk(g_hpPipeCacheMu);
+  if (g_hpPipeCacheDev) g_hpPipeCacheDev->saveHpPipelineCache();
+}
+""",
+)
+replace(
+    "src/dxvk/dxvk_device.cpp",
+    """    m_vkd               (vkd),
+    m_debugFlags        (instance->debugFlags()),""",
+    """    m_vkd               (vkd),
+    m_hpPipeCache       (initHpPipelineCache(vkd)),
+    m_debugFlags        (instance->debugFlags()),""",
+)
+replace(
+    "src/dxvk/dxvk_device.cpp",
+    """      else
+        m_kmtLocal = create.hDevice;
+    }
+
+  }""",
+    """      else
+        m_kmtLocal = create.hDevice;
+    }
+    {
+      std::lock_guard<dxvk::mutex> lk(g_hpPipeCacheMu);
+      g_hpPipeCacheDev = this;
+    }
+  }
+
+  static std::string hpPipeCachePath() {
+    const char* dir = std::getenv("DXVK_STATE_CACHE_PATH");
+    if (dir && *dir) return std::string(dir) + "/vk_pipeline.cache";
+    const char* u = hp_userdir();
+    if (u && *u) return std::string(u) + "/dxvk269_cache/vk_pipeline.cache";
+    return std::string();
+  }
+
+  VkPipelineCache DxvkDevice::initHpPipelineCache(const Rc<vk::DeviceFn>& vkd) {
+    std::vector<char> blob;
+    std::string p = hpPipeCachePath();
+    if (!p.empty()) {
+      FILE* f = std::fopen(p.c_str(), "rb");
+      if (f) {
+        if (std::fseek(f, 0, SEEK_END) == 0) {
+          long sz = std::ftell(f);
+          if (sz > 0 && sz < (128l << 20)) {
+            std::rewind(f);
+            blob.resize(size_t(sz));
+            if (std::fread(blob.data(), 1, blob.size(), f) != blob.size()) blob.clear();
+          }
+        }
+        std::fclose(f);
+      }
+    }
+    VkPipelineCacheCreateInfo ci = { VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
+    ci.initialDataSize = blob.size();
+    ci.pInitialData = blob.empty() ? nullptr : blob.data();
+    VkPipelineCache cache = VK_NULL_HANDLE;
+    if (vkd->vkCreatePipelineCache(vkd->device(), &ci, nullptr, &cache) == VK_SUCCESS) {
+      Logger::info(str::format("DXVK-269: VkPipelineCache loaded (", blob.size() / 1024, " KiB)"));
+      return cache;
+    }
+    return VK_NULL_HANDLE;
+  }
+
+  void DxvkDevice::saveHpPipelineCache() {
+    if (!m_hpPipeCache) return;
+    std::string p = hpPipeCachePath();
+    if (p.empty()) return;
+    size_t sz = 0;
+    if (m_vkd->vkGetPipelineCacheData(m_vkd->device(), m_hpPipeCache, &sz, nullptr) != VK_SUCCESS || sz == 0)
+      return;
+    std::vector<char> blob(sz);
+    if (m_vkd->vkGetPipelineCacheData(m_vkd->device(), m_hpPipeCache, &sz, blob.data()) != VK_SUCCESS || sz == 0)
+      return;
+    std::string tmp = p + ".tmp";
+    FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    bool ok = (std::fwrite(blob.data(), 1, sz, f) == sz);
+    std::fclose(f);
+    if (ok) std::rename(tmp.c_str(), p.c_str());
+    else std::remove(tmp.c_str());
+  }""",
+)
+replace(
+    "src/dxvk/dxvk_device.cpp",
+    """    // Stop workers explicitly in order to prevent
+    // access to structures that are being destroyed.
+    m_objects.pipelineManager().stopWorkerThreads();
+  }""",
+    """    // Stop workers explicitly in order to prevent
+    // access to structures that are being destroyed.
+    m_objects.pipelineManager().stopWorkerThreads();
+
+    {
+      std::lock_guard<dxvk::mutex> lk(g_hpPipeCacheMu);
+      if (g_hpPipeCacheDev == this) g_hpPipeCacheDev = nullptr;
+    }
+    saveHpPipelineCache();
+    if (m_hpPipeCache) {
+      m_vkd->vkDestroyPipelineCache(m_vkd->device(), m_hpPipeCache, nullptr);
+      m_hpPipeCache = VK_NULL_HANDLE;
+    }
+  }""",
+)
+replace(
+    "src/dxvk/dxvk_graphics.cpp",
+    "vk->vkCreateGraphicsPipelines(vk->device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);",
+    "vk->vkCreateGraphicsPipelines(vk->device(), m_device->hpPipelineCache(), 1, &info, nullptr, &pipeline);",
+)
+replace(
+    "src/dxvk/dxvk_shader.cpp",
+    "vk->vkCreateGraphicsPipelines(vk->device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);",
+    "vk->vkCreateGraphicsPipelines(vk->device(), m_device->hpPipelineCache(), 1, &info, nullptr, &pipeline);",
+)
+replace(
+    "src/dxvk/dxvk_shader.cpp",
+    "vk->vkCreateComputePipelines(vk->device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);",
+    "vk->vkCreateComputePipelines(vk->device(), m_device->hpPipelineCache(), 1, &info, nullptr, &pipeline);",
+)
+replace(
+    "src/dxvk/dxvk_compute.cpp",
+    """    VkResult vr = vk->vkCreateComputePipelines(vk->device(),
+          VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);""",
+    """    VkResult vr = vk->vkCreateComputePipelines(vk->device(),
+          m_device->hpPipelineCache(), 1, &info, nullptr, &pipeline);""",
 )
 
 # Record SHA256 of prepare_269.py for incremental builds

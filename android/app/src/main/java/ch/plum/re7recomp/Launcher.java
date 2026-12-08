@@ -54,6 +54,7 @@ public class Launcher extends Activity {
     static final String PREF_FRAME_QUEUE = "frame_queue";     // 1 | 2 | 3
     static final String PREF_TBDR_SAFE = "tbdr_safe";         // true | false
     static final String PREF_DXVK_VER = "dxvk_ver";           // 1.9.2 | 2.6.9
+    static final String PREF_DXVK_ASYNC = "dxvk_async";       // gpl_async | async | off
     static final String PREF_VRAM_MB = "vram_mb";             // auto | 2048 | 3072 | 4096 | 6144
     static final String PREF_RUMBLE = "rumble_mode";          // 3=both | 1=gamepad | 2=phone | 0=off
     static final String PREF_MOUSE_SENS = "mouse_sens";       // float 0.5..2.0
@@ -65,7 +66,7 @@ public class Launcher extends Activity {
     private Button play, importBtn, packBtn, cancelBtn;
     private Button presetBtn, resBtn, fpsBtn, touchBtn, drvBtn, importDrvBtn, removeDrvBtn, clearJitBtn, copyLogBtn, exportLogBtn;
     private Button hudBtn, turboBtn, perfLogBtn, cpuBtn, shaderBtn, aspectBtn, interlacedBtn, gpuProfBtn, frameQueueBtn, tbdrSafeBtn;
-    private Button dxvkBtn, vramBtn, rumbleBtn;
+    private Button dxvkBtn, asyncBtn, vramBtn, rumbleBtn;
     private android.os.ParcelFileDescriptor packFd;
     private GameImporter importer;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -281,6 +282,12 @@ public class Launcher extends Activity {
         String dxvkVer = p.getString(PREF_DXVK_VER, "1.9.2");
         dxvkBtn.setText(getString(R.string.setting_dxvk, getString("2.6.9".equals(dxvkVer) ? R.string.dxvk_269 : R.string.dxvk_192)));
 
+        String asyncMode = p.getString(PREF_DXVK_ASYNC, "gpl_async");
+        int aStr = R.string.async_gpl;
+        if ("async".equals(asyncMode)) aStr = R.string.async_only;
+        else if ("off".equals(asyncMode)) aStr = R.string.async_off;
+        asyncBtn.setText(getString(R.string.setting_async, getString(aStr)));
+
         String vram = p.getString(PREF_VRAM_MB, "auto");
         int vStr = R.string.vram_auto;
         if ("2048".equals(vram)) vStr = R.string.vram_2g;
@@ -361,6 +368,7 @@ public class Launcher extends Activity {
           .append(" fq=").append(p.getInt(PREF_FRAME_QUEUE, 1))
           .append(" tbdrSafe=").append(p.getBoolean(PREF_TBDR_SAFE, true))
           .append(" dxvk=").append(p.getString(PREF_DXVK_VER, "1.9.2"))
+          .append(" async=").append(p.getString(PREF_DXVK_ASYNC, "gpl_async"))
           .append(" vram=").append(p.getString(PREF_VRAM_MB, "auto"))
           .append(" rumble=").append(p.getInt(PREF_RUMBLE, 3))
           .append(" preset=").append(p.getString(PREF_PRESET, defaultPreset()))
@@ -756,6 +764,14 @@ public class Launcher extends Activity {
             p.edit().putString(PREF_DXVK_VER, next).apply();
             updateSettingButtons();
         });
+        asyncBtn = new Button(this);
+        asyncBtn.setOnClickListener(v -> {
+            SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+            String cur = p.getString(PREF_DXVK_ASYNC, "gpl_async");
+            String next = "gpl_async".equals(cur) ? "async" : "async".equals(cur) ? "off" : "gpl_async";
+            p.edit().putString(PREF_DXVK_ASYNC, next).apply();
+            updateSettingButtons();
+        });
         vramBtn = new Button(this);
         vramBtn.setOnClickListener(v -> {
             SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -774,6 +790,7 @@ public class Launcher extends Activity {
             updateSettingButtons();
         });
         settingsRow7.addView(dxvkBtn, wp);
+        settingsRow7.addView(asyncBtn, wp);
         settingsRow7.addView(vramBtn, wp);
         settingsRow7.addView(rumbleBtn, wp);
         col.addView(settingsRow7);
@@ -927,6 +944,7 @@ public class Launcher extends Activity {
         i.putExtra("tbdr_safe", p.getBoolean(PREF_TBDR_SAFE, true));
         String overrideDxvk = getIntent() != null ? getIntent().getStringExtra("dxvk_ver") : null;
         i.putExtra("dxvk_ver", overrideDxvk != null ? overrideDxvk : p.getString(PREF_DXVK_VER, "1.9.2"));
+        i.putExtra("dxvk_async", p.getString(PREF_DXVK_ASYNC, "gpl_async"));
         i.putExtra("vram_mb", p.getString(PREF_VRAM_MB, "auto"));
         i.putExtra("rumble_mode", p.getInt(PREF_RUMBLE, 3));
         i.putExtra("mouse_sens", p.getFloat(PREF_MOUSE_SENS, 1.0f));

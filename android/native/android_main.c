@@ -748,6 +748,17 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
         mkdirs(c269);
         setenv("DXVK_STATE_CACHE_PATH", c269, 1);
     }
+    const char *async_mode = getenv("RE2_DXVK_ASYNC");
+    if (!async_mode || !*async_mode) async_mode = "gpl_async";
+    int async_on = (strcmp(async_mode, "off") != 0);
+    int gpl_on = (strcmp(async_mode, "async") != 0);
+    setenv("DXVK_ASYNC", async_on ? "1" : "0", 1);
+    setenv("DXVK_GPLASYNCCACHE", (async_on && gpl_on) ? "1" : "0", 1);
+    const char *sh_env = getenv("HP_DXVK_ASYNC_THREADS");
+    int compiler_threads = (sh_env && *sh_env) ? atoi(sh_env) : 2;
+    if (compiler_threads < 1) compiler_threads = 1;
+    if (compiler_threads > 6) compiler_threads = 6;
+
     if (!getenv("DXVK_CONFIG_FILE")) {
         char confp[1200];
         snprintf(confp, sizeof confp, "%s/dxvk.conf", w64_userdir);
@@ -762,9 +773,15 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
                 frame_q);
             if (is_dxvk_269) {
                 fprintf(cf,
-                    "dxvk.enableGraphicsPipelineLibrary = Auto\n"
-                    "dxvk.enableAsync = True\n"
+                    "dxvk.enableGraphicsPipelineLibrary = %s\n"
+                    "dxvk.enableAsync = %s\n"
+                    "dxvk.gplAsyncCache = %s\n"
+                    "dxvk.numCompilerThreads = %d\n"
                     "dxvk.minSwapchainLatency = %d\n",
+                    gpl_on ? "Auto" : "False",
+                    async_on ? "True" : "False",
+                    (async_on && gpl_on) ? "True" : "False",
+                    compiler_threads,
                     frame_q);
             }
             fclose(cf);
@@ -811,8 +828,8 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     }
 
     /* Self-describing startup diagnostic header (also persisted for 1-Tap Copy Log). */
-    w64_log("[diag] GPU: %s | DXVK: %s | VRAM: %s | Rumble: %d",
-            re2GetDetectedGpu(), hp_dxvk_backend_name(),
+    w64_log("[diag] GPU: %s | DXVK: %s | Async: %s | VRAM: %s | Rumble: %d",
+            re2GetDetectedGpu(), hp_dxvk_backend_name(), async_mode,
             getenv("W64_VRAM_MB") && *getenv("W64_VRAM_MB") ? getenv("W64_VRAM_MB") : "auto",
             __atomic_load_n(&g_rumble_mode, __ATOMIC_RELAXED));
     w64_log("[diag] %s", re2GetVulkanDriverSummary());
