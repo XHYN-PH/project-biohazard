@@ -1,7 +1,7 @@
 #!/bin/sh
 # One-shot Dual-Mode Android APK build for RE Engine (2019) (arm64-v8a):
-#   tools/build.sh --lazy                                  -> out/ProjectNemesis-Android-Lazy-<ver>.apk
-#   tools/build.sh --aot <game dir | ZIP | re2.exe> [opts] -> out/ProjectNemesis-Android-AOT-<ver>.apk
+#   tools/build.sh --lazy                                  -> out/ProjectBaker-Android-Lazy-<ver>.apk
+#   tools/build.sh --aot <game dir | ZIP | re7.exe> [opts] -> out/ProjectBaker-Android-AOT-<ver>.apk
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -14,7 +14,7 @@ while [ $# -gt 0 ]; do
     --lazy)
       MODE="lazy"; shift ;;
     --aot)
-      MODE="aot"; GAME=${2:?--aot requires a path to your RE2 folder, ZIP, or re2.exe}; shift 2 ;;
+      MODE="aot"; GAME=${2:?--aot requires a path to your RE2 folder, ZIP, or re7.exe}; shift 2 ;;
     --caps|--tso|--limit|--jobs)
       EXTRA_AOT_ARGS="$EXTRA_AOT_ARGS $1 ${2:?$1 requires a value}"; shift 2 ;;
     *)
@@ -55,7 +55,7 @@ if [ ! -f jit/target/aarch64-linux-android/release/libre2jit.a ] || [ -n "$FORCE
 fi
 
 if [ "$MODE" = "aot" ]; then
-  echo "== 2b/7 precompile re2.exe -> aarch64-linux-android AOT bundle ($JOBS threads)"
+  echo "== 2b/7 precompile re7.exe -> aarch64-linux-android AOT bundle ($JOBS threads)"
   mkdir -p "$AOT_ASSETS" "$STAGE"
   EXE_PATH=$(python3 - "$GAME" "$STAGE" <<'PYEOF'
 import os, shutil, sys, zipfile
@@ -65,24 +65,24 @@ if os.path.isdir(src):
         if os.path.relpath(root, src).count(os.sep) > 2:
             continue
         for f in files:
-            if f.lower() == "re2.exe":
+            if f.lower() == "re7.exe":
                 print(os.path.join(root, f))
                 sys.exit(0)
-    sys.exit(f"re2.exe not found in {src}")
+    sys.exit(f"re7.exe not found in {src}")
 elif os.path.isfile(src) and zipfile.is_zipfile(src):
     with zipfile.ZipFile(src) as z:
         for m in z.infolist():
-            if os.path.basename(m.filename.replace("\\", "/")).lower() == "re2.exe":
-                out = os.path.join(stage, "re2.exe")
+            if os.path.basename(m.filename.replace("\\", "/")).lower() == "re7.exe":
+                out = os.path.join(stage, "re7.exe")
                 with z.open(m) as i, open(out, "wb") as o:
                     shutil.copyfileobj(i, o)
                 print(out)
                 sys.exit(0)
-    sys.exit(f"re2.exe not found inside ZIP {src}")
+    sys.exit(f"re7.exe not found inside ZIP {src}")
 elif os.path.isfile(src):
     print(src)
 else:
-    sys.exit(f"{src}: expected a game folder, ZIP archive, or re2.exe")
+    sys.exit(f"{src}: expected a game folder, ZIP archive, or re7.exe")
 PYEOF
   )
   (cd jit && cargo build --release --bin aot_compile)
@@ -119,10 +119,10 @@ if [ -z "$RE2_KEYSTORE" ]; then
   mkdir -p "$ROOT/work"
   if [ ! -f "$KS" ]; then
     keytool -genkeypair -v -keystore "$KS" -storepass android -keypass android \
-      -alias re2recomp -keyalg RSA -keysize 2048 -validity 10000 \
+      -alias re7recomp -keyalg RSA -keysize 2048 -validity 10000 \
       -dname "CN=RE2RecompAndroid, O=LocalBuild" >/dev/null 2>&1
   fi
-  export RE2_KEYSTORE="$KS" RE2_KEYSTORE_PASSWORD=android RE2_KEY_ALIAS=re2recomp RE2_KEY_PASSWORD=android
+  export RE2_KEYSTORE="$KS" RE2_KEYSTORE_PASSWORD=android RE2_KEY_ALIAS=re7recomp RE2_KEY_PASSWORD=android
 fi
 export RE2_LAZY_JIT=1
 echo "sdk.dir=$SDK" > android/local.properties
@@ -132,9 +132,9 @@ mkdir -p out
 RAW="android/app/build/outputs/apk/release/app-release.apk"
 ALIGNED="$ROOT/work/re2-aligned.apk"
 if [ "$MODE" = "aot" ]; then
-  OUT="out/ProjectNemesis-Android-AOT-$VER.apk"
+  OUT="out/ProjectBaker-Android-AOT-$VER.apk"
 else
-  OUT="out/ProjectNemesis-Android-Lazy-$VER.apk"
+  OUT="out/ProjectBaker-Android-Lazy-$VER.apk"
 fi
 "$BT/zipalign" -f -P 16 4 "$RAW" "$ALIGNED"
 "$BT/apksigner" sign --ks "$RE2_KEYSTORE" --ks-pass "pass:$RE2_KEYSTORE_PASSWORD" \

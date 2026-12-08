@@ -1,4 +1,4 @@
-package ch.plum.re2recomp;
+package ch.plum.re7recomp;
 
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -19,11 +19,11 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 
 /**
- * Runs RE Engine (2019) via Clean-Room Cranelift Lazy JIT:
+ * Runs RE Engine (2017) via Clean-Room Cranelift Lazy JIT:
  * SDL3 hosts the Vulkan surface, input and audio; libmain.so hosts the Win64 runtime,
  * Cranelift ARM64 JIT, WASAPI audio sink, libadrenotools Vulkan loader, and Direct3D 11 via DXVK Native.
  */
-public class Re2Activity extends SDLActivity {
+public class Re7Activity extends SDLActivity {
     private PadView padView;
     private String touchMode = "auto";
 
@@ -66,11 +66,11 @@ public class Re2Activity extends SDLActivity {
                 }
                 if (out.exists()) out.delete();
                 if (tmp.renameTo(out)) {
-                    Log.i("RE2Recomp", "Seeded bundled ARM64 AOT bundle: " + out.getName() + " (" + (out.length() >> 20) + " MiB)");
+                    Log.i("RE7Recomp", "Seeded bundled ARM64 AOT bundle: " + out.getName() + " (" + (out.length() >> 20) + " MiB)");
                 }
             }
         } catch (Throwable t) {
-            Log.w("RE2Recomp", "seedBundledAotCache failed: " + t);
+            Log.w("RE7Recomp", "seedBundledAotCache failed: " + t);
         }
     }
 
@@ -233,7 +233,7 @@ public class Re2Activity extends SDLActivity {
                 else if (sw == 960) sh = 720;
                 else if (sw == 800) sh = 600;
             }
-            Log.i("RE2Recomp", "render surface " + sw + "x" + sh + " aspect=" + aspectMode + " view=" + viewW + "x" + viewH + " (display " + dispW + "x" + dispH + ")");
+            Log.i("RE7Recomp", "render surface " + sw + "x" + sh + " aspect=" + aspectMode + " view=" + viewW + "x" + viewH + " (display " + dispW + "x" + dispH + ")");
             mSurface.getHolder().setFixedSize(sw, sh);
             nativeSetenv("W64_RENDER_SIZE", sw + "x" + sh);
         }

@@ -1,12 +1,12 @@
 plugins { id("com.android.application") }
 
 android {
-    namespace = "ch.plum.re2recomp"
+    namespace = "ch.plum.re7recomp"
     compileSdk = 35
     ndkVersion = System.getenv("ANDROID_NDK")?.let { file(it).name } ?: "27.2.12479018"
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "ch.plum.re2recomp"
+        applicationId = "ch.plum.re7recomp"
         minSdk = 29
         targetSdk = 35
         versionCode = 12

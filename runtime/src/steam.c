@@ -1,5 +1,5 @@
 /*
- * steam.c - steam_api64.dll offline shim for RE Engine (2019) (AppID 883710).
+ * steam.c - steam_api64.dll offline shim for RE Engine (2019) (AppID 418370).
  */
 #include "w64.h"
 #include <dirent.h>
@@ -254,7 +254,7 @@ static void method(CPU *c)
         else if (k == 3) r = (uint64_t)time(NULL);
         else if (k == 4) r = (uintptr_t)"US";
         else if (k == 7) r = 255;
-        else if (k == 8) r = 883710;                          /* RE Engine (2019) Steam AppID */
+        else if (k == 8) r = 418370;                          /* RE Engine (2019) Steam AppID */
         else if (k == 10) { /* IsAPICallCompleted(hSteamAPICall, pbFailed) */
             if (A(2)) wr8(A(2), 0);
             r = (A(1) != 0) ? 1 : 0;

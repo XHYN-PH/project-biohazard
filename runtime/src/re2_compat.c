@@ -374,7 +374,7 @@ static void k32_Module32NextW_(CPU *c) { RET(0); }
 static void k32_K32EnumProcessModules_(CPU *c) { if (A(3)) wr32(A(3), 0); RET(1); }
 static void k32_K32GetModuleFileNameExA_(CPU *c)
 {
-    static const char *p = "C:\\Game\\re2.exe";
+    static const char *p = "C:\\Game\\re7.exe";
     uint32_t sz = AU(3);
     if (A(2) && sz > 0) {
         size_t n = strlen(p);
@@ -383,6 +383,62 @@ static void k32_K32GetModuleFileNameExA_(CPU *c)
         RET((uint32_t)n);
     }
     RET(0);
+}
+static void k32_ReadDirectoryChangesW_(CPU *c) { w64_set_last_error(50 /* ERROR_NOT_SUPPORTED */); RET(0); }
+static void k32_QueueUserAPC_(CPU *c) { RET(1); }
+static void k32_GlobalMemoryStatus_(CPU *c)
+{
+    uint64_t p = A(0);
+    if (p) {
+        long pages = sysconf(_SC_PHYS_PAGES), ps = sysconf(_SC_PAGESIZE);
+        uint64_t total = (pages > 0 && ps > 0) ? (uint64_t)pages * (uint64_t)ps : (8ull << 30);
+        uint64_t avail = (total * 3ull) / 4ull;
+        wr32(p + 0x00, 56u);           /* dwLength (Win64 MEMORYSTATUS) */
+        wr32(p + 0x04, 25u);           /* dwMemoryLoad */
+        wr64(p + 0x08, total);         /* dwTotalPhys */
+        wr64(p + 0x10, avail);         /* dwAvailPhys */
+        wr64(p + 0x18, total * 2ull);  /* dwTotalPageFile */
+        wr64(p + 0x20, avail * 2ull);  /* dwAvailPageFile */
+        wr64(p + 0x28, 128ull << 30);  /* dwTotalVirtual */
+        wr64(p + 0x30, 120ull << 30);  /* dwAvailVirtual */
+    }
+    RETV();
+}
+static void crt_strtoi64_l_(CPU *c)
+{
+    const char *s = (const char *)AP(0);
+    char *end = NULL;
+    int64_t r = s ? (int64_t)strtoll(s, &end, AI(2)) : 0;
+    if (A(1)) wr64(A(1), (uint64_t)(uintptr_t)(end ? end : s));
+    RET((uint64_t)r);
+}
+static void crt_strtoui64_l_(CPU *c)
+{
+    const char *s = (const char *)AP(0);
+    char *end = NULL;
+    uint64_t r = s ? (uint64_t)strtoull(s, &end, AI(2)) : 0;
+    if (A(1)) wr64(A(1), (uint64_t)(uintptr_t)(end ? end : s));
+    RET(r);
+}
+static void crt_strtod_l_(CPU *c)
+{
+    const char *s = (const char *)AP(0);
+    char *end = NULL;
+    double r = s ? strtod(s, &end) : 0.0;
+    if (A(1)) wr64(A(1), (uint64_t)(uintptr_t)(end ? end : s));
+    RETD(r);
+}
+static void crt_clock_(CPU *c)
+{
+    static uint64_t t0;
+    uint64_t n = w64_now_ns();
+    if (!t0) t0 = n;
+    RET((uint32_t)((n - t0) / 1000000ull)); /* Win32 CLOCKS_PER_SEC = 1000 */
+}
+static void crt_create_locale_(CPU *c)
+{
+    static uint64_t dummy_loc[8];
+    RET((uint64_t)(uintptr_t)dummy_loc);
 }
 static void k32_WriteProcessMemory_(CPU *c)
 {
@@ -1060,6 +1116,16 @@ static const w64_export_t re2_compat_exports[] = {
     R("api-ms-win-crt-string-l1-1-0.dll", "wcsncat_s", crt_wcsncat_s_),
     R("api-ms-win-crt-string-l1-1-0.dll", "wcsncat", crt_wcsncat_),
     R("api-ms-win-crt-convert-l1-1-0.dll", "_itow_s", crt_itow_s_),
+    R("api-ms-win-crt-convert-l1-1-0.dll", "_strtoi64_l", crt_strtoi64_l_),
+    R("api-ms-win-crt-convert-l1-1-0.dll", "_strtoui64_l", crt_strtoui64_l_),
+    R("api-ms-win-crt-convert-l1-1-0.dll", "_strtod_l", crt_strtod_l_),
+    R("api-ms-win-crt-time-l1-1-0.dll", "clock", crt_clock_),
+    R("api-ms-win-crt-locale-l1-1-0.dll", "_create_locale", crt_create_locale_),
+    R("ucrtbase.dll", "_strtoi64_l", crt_strtoi64_l_),
+    R("ucrtbase.dll", "_strtoui64_l", crt_strtoui64_l_),
+    R("ucrtbase.dll", "_strtod_l", crt_strtod_l_),
+    R("ucrtbase.dll", "clock", crt_clock_),
+    R("ucrtbase.dll", "_create_locale", crt_create_locale_),
     R("api-ms-win-crt-utility-l1-1-0.dll", "ldiv", crt_ldiv_),
     R("api-ms-win-crt-math-l1-1-0.dll", "exp2f", m_exp2f_),
     R("api-ms-win-crt-math-l1-1-0.dll", "log2f", m_log2f_),
@@ -1103,6 +1169,9 @@ static const w64_export_t re2_compat_exports[] = {
     R("KERNEL32.dll", "K32GetModuleFileNameExA", k32_K32GetModuleFileNameExA_),
     R("KERNEL32.dll", "WriteProcessMemory", k32_WriteProcessMemory_),
     R("KERNEL32.dll", "FatalAppExitW", k32_FatalAppExitW_),
+    R("KERNEL32.dll", "ReadDirectoryChangesW", k32_ReadDirectoryChangesW_),
+    R("KERNEL32.dll", "QueueUserAPC", k32_QueueUserAPC_),
+    R("KERNEL32.dll", "GlobalMemoryStatus", k32_GlobalMemoryStatus_),
 
     /* SETUPAPI & HID */
     R("SETUPAPI.dll", "SetupDiGetClassDevsW", setupdi_GetClassDevsW_),
@@ -1131,6 +1200,8 @@ static const w64_export_t re2_compat_exports[] = {
     R("amd_ags_x64.dll", "agsSetDisplayMode", ags_Fail_),
     R("amd_ags_x64.dll", "agsDriverExtensionsDX11_CreateDevice", ags_Fail_),
     R("amd_ags_x64.dll", "agsDriverExtensionsDX11_DestroyDevice", ags_Fail_),
+    R("amd_ags_x64.dll", "agsDriverExtensionsDX11_Init", ags_Fail_),
+    R("amd_ags_x64.dll", "agsDriverExtensionsDX11_DeInit", ags_DeInitialize_),
     R("amd_ags_x64.dll", "agsDriverExtensionsDX11_BeginUAVOverlap", ags_Fail_),
     R("amd_ags_x64.dll", "agsDriverExtensionsDX11_EndUAVOverlap", ags_Fail_),
     R("amd_ags_x64.dll", "agsDriverExtensionsDX11_SetDepthBounds", ags_Fail_),

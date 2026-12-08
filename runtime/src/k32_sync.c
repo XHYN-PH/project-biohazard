@@ -2136,6 +2136,7 @@ static const w64_export_t k32_sync_exports[] = {
     { "KERNEL32.dll", "InitializeCriticalSection", InitializeCriticalSection_ },
     { "KERNEL32.dll", "InitializeCriticalSectionAndSpinCount", InitializeCriticalSectionAndSpinCount_ },
     { "KERNEL32.dll", "InitializeCriticalSectionEx", InitializeCriticalSectionEx_ },
+    { "VCRUNTIME140.dll", "__vcrt_InitializeCriticalSectionEx", InitializeCriticalSectionEx_ },
     { "KERNEL32.dll", "EnterCriticalSection", EnterCriticalSection_ },
     { "KERNEL32.dll", "TryEnterCriticalSection", TryEnterCriticalSection_ },
     { "KERNEL32.dll", "LeaveCriticalSection", LeaveCriticalSection_ },

@@ -1,4 +1,4 @@
-package ch.plum.re2recomp;
+package ch.plum.re7recomp;
 
 import android.content.ContentResolver;
 import android.content.Context;
@@ -24,11 +24,11 @@ import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
 
 /**
- * Copies the player's own RE Engine (2019) (DX11 non-RT) PC installation into app storage
+ * Copies the player's own RE Engine (2017) (DX11 non-RT) PC installation into app storage
  * (internal or removable SD card), or unpacks a ZIP/ZIP64 data pack via FileChannel.
  */
 final class GameImporter {
-    static final String MAIN_EXE = "re2.exe";
+    static final String MAIN_EXE = "re7.exe";
     static final String MAIN_PAK = "re_chunk_000.pak";
 
     interface Progress { void update(String file, long done, long total, long bytesPerSecond); }
@@ -176,7 +176,7 @@ final class GameImporter {
             for (File f : fs) {
                 String n = f.getName().toLowerCase(Locale.ROOT);
                 if (f.isFile() && f.canRead() && n.endsWith(".zip")
-                        && (!dir.equals(HUB_FALLBACK) || n.startsWith("re2") || n.startsWith("project-nemesis") || n.startsWith("nemesis")))
+                        && (!dir.equals(HUB_FALLBACK) || n.startsWith("re7") || n.startsWith("project-nemesis") || n.startsWith("nemesis")))
                     return f;
             }
         }

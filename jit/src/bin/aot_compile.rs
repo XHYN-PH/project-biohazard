@@ -1,6 +1,6 @@
-//! Clean-room parallel ARM64 AOT cross-compiler for RE Engine (2019) (`re2.exe`).
+//! Clean-room parallel ARM64 AOT cross-compiler for RE Engine (2019) (`re7.exe`).
 //!
-//! Maps the user's legally owned Win64 PE32+ `re2.exe` (Steam DX11 non-RT branch) at its exact
+//! Maps the user's legally owned Win64 PE32+ `re7.exe` (Steam DX11 non-RT branch) at its exact
 //! runtime base (`0x140000000`), harvests all `.pdata` functions (+ SteamStub 3.1 OEP), compiles
 //! them in parallel across host CPU cores into an ASLR-safe relocatable `aarch64-linux-android`
 //! code bundle (`re2jit-v4-aarch64-aot-c<caps>-t<tso>-<sha16>.bin`) streamed directly to disk
@@ -175,7 +175,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
         eprintln!(
-            "Usage: {} <RE2_game_dir_or_re2.exe> <out_dir> [--jobs N] [--caps 0..7] [--tso 0..3] [--limit N]",
+            "Usage: {} <RE2_game_dir_or_re7.exe> <out_dir> [--jobs N] [--caps 0..7] [--tso 0..3] [--limit N]",
             args[0]
         );
         std::process::exit(2);
@@ -217,8 +217,8 @@ fn main() {
     }
 
     let exe_path = if input.is_dir() {
-        find_file_case_insensitive(&input, "re2.exe").unwrap_or_else(|| {
-            eprintln!("[re2-aot] ERROR: re2.exe not found in {}", input.display());
+        find_file_case_insensitive(&input, "re7.exe").unwrap_or_else(|| {
+            eprintln!("[re2-aot] ERROR: re7.exe not found in {}", input.display());
             std::process::exit(1);
         })
     } else if input.is_file() {
@@ -251,7 +251,7 @@ fn main() {
     }
     let total = targets.len();
     eprintln!(
-        "[re2-aot] mapped re2.exe base=0x{:x} size=0x{:x} code=0x{:x}..0x{:x} pdata={} eh={} sha16={} caps={} tso={} targets={} jobs={}",
+        "[re2-aot] mapped re7.exe base=0x{:x} size=0x{:x} code=0x{:x}..0x{:x} pdata={} eh={} sha16={} caps={} tso={} targets={} jobs={}",
         pe.base,
         pe.size,
         pe.code_lo,

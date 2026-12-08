@@ -90,7 +90,7 @@ void w64_shutdown(int code)
 static void env_from_property(void)
 {
     char v[PROP_VALUE_MAX] = "";
-    __system_property_get("debug.re2recomp.env", v);
+    __system_property_get("debug.re7recomp.env", v);
     if (!v[0]) return;
     char *save = NULL;
     for (char *t = strtok_r(v, ";", &save); t; t = strtok_r(NULL, ";", &save)) {
@@ -259,7 +259,7 @@ static void gamepad_event(const SDL_Event *e)
     pad_publish();
 }
 
-JNIEXPORT void JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeSetPad(JNIEnv *env, jclass cls, jint buttons, jint lt, jint rt,
+JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeSetPad(JNIEnv *env, jclass cls, jint buttons, jint lt, jint rt,
                                                                        jint lx, jint ly, jint rx, jint ry)
 {
     (void)env; (void)cls;
@@ -279,7 +279,7 @@ static void *tap_thread(void *arg)
     return NULL;
 }
 
-JNIEXPORT void JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeTap(JNIEnv *env, jclass cls, jfloat x, jfloat y)
+JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeTap(JNIEnv *env, jclass cls, jfloat x, jfloat y)
 {
     (void)env; (void)cls;
     int px = (int)(x * (float)(g_sw > 0 ? g_sw : 1280));
@@ -289,7 +289,7 @@ JNIEXPORT void JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeTap(JNIEnv *env,
     if (pthread_create(&th, NULL, tap_thread, (void *)(uintptr_t)packed) == 0) pthread_detach(th);
 }
 
-JNIEXPORT void JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeLook(JNIEnv *env, jclass cls, jfloat dx, jfloat dy)
+JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeLook(JNIEnv *env, jclass cls, jfloat dx, jfloat dy)
 {
     (void)env; (void)cls;
     int mx = (int)(dx * (float)(g_sw > 0 ? g_sw : 1280) * 1.2f);
@@ -297,7 +297,7 @@ JNIEXPORT void JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeLook(JNIEnv *env
     if (mx || my) w64_user32_raw_mouse(mx, my, 0, 0);
 }
 
-JNIEXPORT void JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeKey(JNIEnv *env, jclass cls, jint vk, jboolean down)
+JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeKey(JNIEnv *env, jclass cls, jint vk, jboolean down)
 {
     (void)env; (void)cls;
     if (vk) w64_user32_key((int)vk, down ? 1 : 0);
@@ -339,32 +339,27 @@ static void mkdirs(const char *path)
     mkdir(buf, 0777);
 }
 
-/* Seed re2_config.ini into <userdir>/game_overlay/ on first run or whenever the user
- * switches Resolution, Graphics Preset, or FPS cap in the launcher (original PC folder stays RO).
- * Uses exact RE Engine DX11 INI keys & inverted boolean indices (0 = On, 1 = Off) verified on device. */
-static void seed_re2_config(const char *userdir, int sw, int sh, int fps_cap, const char *preset)
+/* Seed re7_config.ini into <userdir>/game_overlay/ on first run or whenever the user
+ * switches Resolution, Graphics Preset, Interlaced, or FPS cap in the launcher (original PC folder stays RO).
+ * Uses exact RE Engine (2017) DX11 INI keys verified from re7_config.ini. */
+static void seed_re7_config(const char *userdir, int sw, int sh, int fps_cap, const char *preset)
 {
     char dir[1400], p[1500], mp[1500];
     snprintf(dir, sizeof dir, "%s/game_overlay", userdir);
     mkdirs(dir);
-    snprintf(p, sizeof p, "%s/re2_config.ini", dir);
-    snprintf(mp, sizeof mp, "%s/.cfg_re2_v7", userdir);
+    snprintf(p, sizeof p, "%s/re7_config.ini", dir);
+    snprintf(mp, sizeof mp, "%s/.cfg_re7_v1", userdir);
     long pages = sysconf(_SC_PHYS_PAGES), ps = sysconf(_SC_PAGESIZE);
     uint64_t ram = (pages > 0 && ps > 0) ? (uint64_t)pages * (uint64_t)ps : (8ull << 30);
     int low_ram = (ram <= (9ull << 30));
     int is_low = (preset && strcmp(preset, "low") == 0);
     int is_high = (preset && strcmp(preset, "high") == 0);
     const char *il_env = getenv("HP_RE2_INTERLACED");
-    /* Use RE Engine native temporal Interlaced rendering by default on Low, and on <=8 GB / 30 FPS
-     * mobile thermal profiles at Balanced/900p+ (cuts G-buffer & deferred lighting ~42% while TAA
-     * reconstructs a crisp frame; >=12 GB flagships like Odin 3 stay full Progressive). */
     int auto_il = is_low || (low_ram && (fps_cap == 30 || sw >= 1600));
     int rmethod = (il_env && *il_env) ? (atoi(il_env) != 0 ? 1 : 0) : (auto_il ? 1 : 0);
-    const char *fsr_env = getenv("HP_RE2_FSR");
-    int fsr_ovr = (fsr_env && *fsr_env) ? atoi(fsr_env) : -1;
     char want_sig[128], have_sig[128] = "";
-    snprintf(want_sig, sizeof want_sig, "%s:%d:%dx%d:r%d:m%d:f%d\n",
-             preset ? preset : "balanced", fps_cap, sw, sh, low_ram, rmethod, fsr_ovr);
+    snprintf(want_sig, sizeof want_sig, "%s:%d:%dx%d:r%d:m%d\n",
+             preset ? preset : "balanced", fps_cap, sw, sh, low_ram, rmethod);
     FILE *mf = fopen(mp, "rb");
     if (mf) {
         size_t n = fread(have_sig, 1, sizeof have_sig - 1, mf);
@@ -378,91 +373,68 @@ static void seed_re2_config(const char *userdir, int sw, int sh, int fps_cap, co
         if (mw == sw && mh == sh) res_idx = i;
     }
 
-    /* Default: Balanced.
-     * - >=12 GB flagships (e.g. Odin 3 / Adreno 830): full Progressive, 3 GB tex, 8x AF, High mesh/shadows,
-     *   HBAO+, Mid Volumetrics, SSR, SSSS, Contact Shadows, FXAA+TAA, FSR Ultra Quality.
-     * - <=8 GB devices (e.g. Tab S8 Ultra / Adreno 730): mobile thermal Balanced — High 1 GB tex, 8x AF,
-     *   Mid mesh, 512px Shadows + Shadow Cache, SSAO, Low Volumetrics, Bloom, TAA, Lens Distortion off
-     *   (sharper + faster), Interlaced + resolution-scaled FSR (UQ @ <=720p, Quality @ 900p, Balanced @ 1080p+)
-     *   for sustained locked 30 fps even at 900p/1080p under Snapdragon 8 Gen 1 thermal equilibrium. */
-    int tex = 5, samp = 4, mesh = 2, aa = 3, shd = 3, ao = 2, flare = 0;
-    int vol = 1, refl = 0, ssss = 0, dof = 1, lens = 2, cshd = 0, part = 0, fsr = 1;
+    const char *tex = low_ram ? "STANDARD" : "HIGH";
+    const char *samp = "Anisotropic8";
+    const char *mesh = "STANDARD";
+    const char *aa = "TAA";
+    const char *shd = "MIDDLE";
+    const char *ao = "SSAO";
+    const char *ssr = "OFF";
+    const char *ssss = "OFF";
+    const char *bloom = "true";
+    const char *flare = "false";
+    const char *dof = "false";
     if (is_low) {
-        /* Crisp 0.5-1 GB textures + 2x AF + Shadow Cache + FSR for maximum headroom. */
-        tex = low_ram ? 2 : 3; samp = 2; mesh = 1; aa = 1; shd = 1; ao = 0; flare = 1;
-        vol = 0; refl = 1; ssss = 1; dof = 1; lens = 0; cshd = 1; part = 1;
-        fsr = (low_ram && sw >= 1920) ? 3 : 2;
+        tex = "LOW"; samp = "Anisotropic2"; mesh = "LOW"; aa = "FXAA";
+        shd = "LOW"; ao = "NONE"; ssr = "OFF"; ssss = "OFF"; bloom = "false"; flare = "false"; dof = "false";
     } else if (is_high) {
-        /* High PC fidelity: 4 GB textures (2 GB on <=8 GB RAM), 16x AF, HBAO+, SSR, Volumetrics. */
-        tex = low_ram ? 4 : 6; samp = 5; mesh = low_ram ? 2 : 3; aa = 3;
-        shd = low_ram ? 2 : 4; ao = 2; flare = 0; vol = low_ram ? 1 : 2;
-        refl = 0; ssss = 0; dof = 0; lens = 2; cshd = 0; part = 0;
-        fsr = (low_ram && sw >= 1920) ? 1 : 0;
-    } else if (low_ram) {
-        tex = 3; samp = 4; mesh = 1; aa = 2; shd = 1; ao = 1; flare = 1;
-        vol = 0; refl = 1; ssss = 1; dof = 1; lens = 0; cshd = 1; part = 1;
-        fsr = (sw >= 1920) ? 3 : (sw >= 1500) ? 2 : 1;
+        tex = low_ram ? "STANDARD" : "HIGH"; samp = "Anisotropic16"; mesh = "HIGH"; aa = "FXAA+TAA";
+        shd = "HIGH"; ao = "HBAO+"; ssr = "ON"; ssss = "ON"; bloom = "true"; flare = "true"; dof = "true";
     }
-    if (fsr_ovr >= 0 && fsr_ovr <= 4) fsr = fsr_ovr;
-    /* Always use PCFrame_Rate=2 (Variable) in RE2 so the precision monotonic pacer in
-     * hp_native_present() is the single source of truth for 30/60 FPS pacing (avoids double-limiting
-     * with RE2's FIXING30 sleeper and prevents 150-300 fps menu thermal spikes on 120 Hz MAILBOX). */
-    int fr = 2;
     FILE *f = fopen(p, "wb");
     if (!f) return;
     fprintf(f,
         "[Render]\r\n"
-        "Capability=DirectX11\r\n"
         "TargetPlatform=DirectX11\r\n"
-        "MainMenu=True\r\n"
-        "LastCrashReport=\r\n"
         "[RenderConfig]\r\n"
-        "RenderConfigEnable=True\r\n"
-        "NormalWindowResolution=%d,%d\r\n"
-        "FullScreenMode=False\r\n"
+        "FovHackEnable=false\r\n"
+        "RenderingMethod=%s\r\n"
+        "ImageQualityRate=1\r\n"
+        "Fov=40\r\n"
+        "FullScreenDisplayMode=%d\r\n"
+        "FullScreenMode=false\r\n"
         "WindowMode=Borderless\r\n"
-        "VSync=False\r\n"
-        "FramerateSetting=%s\r\n"
-        "PCDXver=DirectX11\r\n"
-        "PCColorSpace=0\r\n"
-        "PCWindowMode=2\r\n"
-        "PCResolution=%d\r\n"
-        "PCRefreshRate=0\r\n"
-        "PCFrame_Rate=%d\r\n"
-        "PCVSync=1\r\n"
-        "PCRenderingMethod=%d\r\n"
-        "PCImage_Quality=5\r\n"
-        "PCTextureQuality=%d\r\n"
-        "PCSamplerQuality=%d\r\n"
-        "PCMeshQuality=%d\r\n"
-        "PCAntiAliasing=%d\r\n"
-        "PCMotionBlurEnable=1\r\n"
-        "PCShadowQuality=%d\r\n"
-        "PCShadowCacheEnable=0\r\n"
-        "PCAOSetting=%d\r\n"
-        "PCBloomEnable=0\r\n"
-        "PCLensFlareEnable=%d\r\n"
-        "PCVolumeLight=%d\r\n"
-        "PCReflection=%d\r\n"
-        "PCSSSS=%d\r\n"
-        "PCDOF=%d\r\n"
-        "PCLensDistortion=%d\r\n"
-        "PCFilmGrainNoise=1\r\n"
-        "PCContactShadow=%d\r\n"
-        "PCParticleLight=%d\r\n"
-        "PCGIReflection=0\r\n"
-        "PCRaytracingReflection=0\r\n"
-        "PCFidelityFXResolution=%d\r\n"
-        "PCRaytracingAO=0\r\n"
+        "VSync=false\r\n"
+        "FramerateSetting=VARIABLE\r\n"
+        "AntiAliasing=%s\r\n"
+        "MotionBlurEnable=false\r\n"
+        "DepthOfFiledEnable=%s\r\n"
+        "ShadowQuality=%s\r\n"
+        "DynamicShadowEnable=false\r\n"
+        "ShadowCacheEnable=true\r\n"
+        "TransparentBufferQuality=NONE\r\n"
+        "MeshQuality=%s\r\n"
+        "TextureQuality=%s\r\n"
+        "StreamingTextureLoadLevelBias=0\r\n"
+        "SamplerQuality=%s\r\n"
+        "AOSetting=%s\r\n"
+        "SSRSetting=%s\r\n"
+        "SSSSSetting=%s\r\n"
+        "BloomEnable=%s\r\n"
+        "LensFlareEnable=%s\r\n"
+        "ChromaticAberration=false\r\n"
+        "EffectVolume=0.300000012\r\n"
+        "ColorSpace=SRGB\r\n"
+        "PlayerFOV=4\r\n"
         "[Display]\r\n"
-        "HDRmode=0\r\n",
-        sw, sh, "VARIABLE",
-        res_idx, fr, rmethod, tex, samp, mesh, aa, shd, ao, flare, vol, refl, ssss, dof, lens, cshd, part, fsr);
+        "HDRMode=0\r\n",
+        rmethod ? "Interlaced" : "Normal",
+        res_idx, aa, dof, shd, mesh, tex, samp, ao, ssr, ssss, bloom, flare);
     fclose(f);
     mf = fopen(mp, "wb");
     if (mf) { fputs(want_sig, mf); fclose(mf); }
-    w64_log("[android] wrote re2_config.ini (DX11 Borderless %dx%d, preset=%s, %d fps, rmethod=%d, fsr=%d, tex=%d, low_ram=%d)",
-            sw, sh, preset ? preset : "balanced", fps_cap, rmethod, fsr, tex, low_ram);
+    w64_log("[android] wrote re7_config.ini (DX11 Borderless %dx%d, preset=%s, %d fps, rmethod=%s, tex=%s, low_ram=%d)",
+            sw, sh, preset ? preset : "balanced", fps_cap, rmethod ? "Interlaced" : "Normal", tex, low_ram);
 }
 
 static int cmp_str_asc(const void *a, const void *b)
@@ -511,8 +483,8 @@ static void archive_prev_log(const char *userdir, const char *logp)
 __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 {
     env_from_property();
-    snprintf(w64_gamedir, sizeof w64_gamedir, "%s", argc > 1 ? argv[1] : "/sdcard/Android/data/ch.plum.re2recomp/files/game");
-    snprintf(w64_userdir, sizeof w64_userdir, "%s", argc > 2 ? argv[2] : "/sdcard/Android/data/ch.plum.re2recomp/files/user");
+    snprintf(w64_gamedir, sizeof w64_gamedir, "%s", argc > 1 ? argv[1] : "/sdcard/Android/data/ch.plum.re7recomp/files/game");
+    snprintf(w64_userdir, sizeof w64_userdir, "%s", argc > 2 ? argv[2] : "/sdcard/Android/data/ch.plum.re7recomp/files/user");
     mkdir(w64_userdir, 0777);
     setenv("DXVK_STATE_CACHE_PATH", w64_userdir, 0);
     setenv("DXVK_LOG_PATH", w64_userdir, 0);
@@ -577,7 +549,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) { w64_log("[android] SDL_Init: %s", SDL_GetError()); return 1; }
-    g_win = SDL_CreateWindow("Project Nemesis", 0, 0, SDL_WINDOW_FULLSCREEN);
+    g_win = SDL_CreateWindow("Project Baker", 0, 0, SDL_WINDOW_FULLSCREEN);
     if (!g_win) { w64_log("[android] SDL_CreateWindow: %s", SDL_GetError()); return 1; }
     SDL_GetWindowSizeInPixels(g_win, &g_sw, &g_sh);
     const char *rs = getenv("W64_RENDER_SIZE");
@@ -598,7 +570,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     char scr[32];
     snprintf(scr, sizeof scr, "%dx%d", g_sw, g_sh);
     setenv("W64_SCREEN", scr, 1);
-    seed_re2_config(w64_userdir, g_sw, g_sh, fps_cap, preset);
+    seed_re7_config(w64_userdir, g_sw, g_sh, fps_cap, preset);
 
     /* Self-describing startup diagnostic header (also persisted for 1-Tap Copy Log). */
     w64_log("[diag] GPU: %s", re2GetDetectedGpu());

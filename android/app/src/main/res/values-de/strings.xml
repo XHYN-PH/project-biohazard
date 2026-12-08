@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Project Nemesis</string>
+    <string name="app_name">Project Baker</string>
     <string name="subtitle_lazy">Clean-Room Lazy JIT für Android (v%1$s)</string>
     <string name="subtitle_aot">ARM64 AOT + Lazy-JIT-Fallback für Android (v%1$s)</string>
     <string name="btn_play">Spielen</string>
@@ -58,7 +58,7 @@
     <string name="status_source_internal">Interner Speicher</string>
     <string name="status_source_sdcard">SD-Karte</string>
     <string name="status_source_hub">OBB / Plum Hub</string>
-    <string name="status_no_data">Noch keine Spieldaten. Bitte deine PC-Version von RE Engine (2019) (DX11 Non-RT) importieren oder per USB/SD-Karte kopieren.</string>
+    <string name="status_no_data">Noch keine Spieldaten. Bitte deine PC-Version von RE Engine (2017) (DX11 Non-RT) importieren oder per USB/SD-Karte kopieren.</string>
     <string name="status_jit_cache_cleared">JIT-Code-Cache geleert. Funktionen werden beim nächsten Start frisch kompiliert.</string>
     <string name="status_jit_cache_empty">leer</string>
     <string name="status_log_copied">Diagnose-Header + Runtime-Log in die Zwischenablage kopiert (%1$d KB).</string>
@@ -70,8 +70,8 @@
     <string name="status_pack_unreadable_err">Datenpaket nicht lesbar: %1$s</string>
     <string name="progress_extracting">Entpacke Datenpaket: %1$s … %2$.2f / %3$.2f GB%4$s</string>
     <string name="progress_copying">Kopiere %1$s … %2$.2f / %3$.2f GB%4$s</string>
-    <string name="help_text">Benötigt wird deine eigene PC-Installation von RE Engine (2019) (DirectX-11-Non-RT-Branch; mit re2.exe und re_chunk_000.pak; ca. 23,5 GB).\n\nImport-Ziel (%1$s, %2$.1f GB frei):\n%3$s\n\nAlternativ kannst du den PC-Ordner direkt per USB/SD-Karte in das genannte Verzeichnis oder in den OBB-Ordner kopieren:\n%4$s\n\nZugängliche Spielstände:\n%5$s\n\nKonfig-Overlay und JIT-Cache:\n%6$s</string>
-    <string name="imp_missing_files">In diesem Ordner fehlen re2.exe und re_chunk_000.pak. Wähle deinen RE-Engine-2019-PC-Ordner (DX11-Non-RT-Branch).</string>
+    <string name="help_text">Benötigt wird deine eigene PC-Installation von RE Engine (2017) (DirectX-11-Non-RT-Branch; mit re7.exe und re_chunk_000.pak; ca. 13 GB).\n\nImport-Ziel (%1$s, %2$.1f GB frei):\n%3$s\n\nAlternativ kannst du den PC-Ordner direkt per USB/SD-Karte in das genannte Verzeichnis oder in den OBB-Ordner kopieren:\n%4$s\n\nZugängliche Spielstände:\n%5$s\n\nKonfig-Overlay und JIT-Cache:\n%6$s</string>
+    <string name="imp_missing_files">In diesem Ordner fehlen re7.exe und re_chunk_000.pak. Wähle deinen RE-Engine-2017-PC-Ordner (DX11-Non-RT-Branch).</string>
     <string name="imp_low_space">Zu wenig freier Speicher: %1$.1f GB nötig, %2$.1f GB frei.</string>
     <string name="imp_low_space_extract">Zu wenig freier Speicher zum Entpacken: %1$.1f GB nötig, %2$.1f GB frei.</string>
     <string name="imp_cancelled">Import abgebrochen.</string>
@@ -79,8 +79,8 @@
     <string name="imp_done">Import fertig: %1$d Dateien, %2$.2f GB.</string>
     <string name="imp_failed">Import fehlgeschlagen: %1$s</string>
     <string name="imp_extract_failed">Entpacken fehlgeschlagen: %1$s</string>
-    <string name="imp_pack_no_exe">Das Datenpaket enthält kein re2.exe und re_chunk_000.pak.</string>
-    <string name="imp_pack_incomplete">Das Datenpaket ist unvollständig (re2.exe oder re_chunk_000.pak fehlt).</string>
+    <string name="imp_pack_no_exe">Das Datenpaket enthält kein re7.exe und re_chunk_000.pak.</string>
+    <string name="imp_pack_incomplete">Das Datenpaket ist unvollständig (re7.exe oder re_chunk_000.pak fehlt).</string>
     <string name="imp_pack_done">Datenpaket entpackt: %1$.2f GB.</string>
     <string name="imp_zip_eof">unerwartetes Dateiende im ZIP</string>
     <string name="imp_zip_too_small">Datei zu klein für ZIP</string>
