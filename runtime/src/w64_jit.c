@@ -358,6 +358,20 @@ static inline int se_hle_fast(SeCpu *sc, uint64_t target)
         memset(sc->xmm[0], 0, 16); memcpy(sc->xmm[0], &r, 8);
         break;
     }
+    case W64_HLE_FAST_TLS_GET: {
+        uint32_t idx = (uint32_t)sc->r[1];
+        uint64_t teb = (uint64_t)(uintptr_t)w64_teb;
+        w64_set_last_error(0);
+        if (idx < 64u) {
+            sc->r[0] = rd64(teb + TEB_TLS_SLOTS + 8ull * idx);
+        } else if (idx < 1088u) {
+            uint64_t ex = rd64(teb + TEB_TLS_EXP);
+            sc->r[0] = ex ? rd64(ex + 8ull * (uint64_t)(idx - 64u)) : 0ull;
+        } else {
+            sc->r[0] = 0ull;
+        }
+        break;
+    }
     default: return 0;
     }
     sc->r[4] += 8;
@@ -512,8 +526,10 @@ int w64_jit_dispatch(CPU *c, uint64_t target)
         rc = w64_jit_call(sc_v, target);
     } else {
         /* Guest longjmp() unwound across host/JIT stack frames: restore EH top,
+         * reset profiler HLE slot (which was left on longjmp when _longjmp skipped dispatch epilogue),
          * sync restored Win64 regs into SeCpu, and resume guest execution cleanly
          * (including stepping back up guest callers on RET until entry_ret). */
+        w64_reset_prof_slot();
         es3_eh_set_top(sj.saved_eh);
         sc_v->call_depth = 0;
         sc_v->error = SE_OK;

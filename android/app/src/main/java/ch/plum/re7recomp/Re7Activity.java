@@ -89,6 +89,10 @@ public class Re7Activity extends SDLActivity {
     static native void nativeTap(float x, float y);
     static native void nativeLook(float dx, float dy);
     static native void nativeKey(int vk, boolean down);
+    static native void nativeMouseMove(float x, float y, boolean relative);
+    static native void nativeMouseButton(int btn, boolean down);
+    static native void nativeMouseWheel(int wheel);
+    static native boolean nativeCursorShown();
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -100,8 +104,12 @@ public class Re7Activity extends SDLActivity {
             mLayout.setBackgroundColor(Color.BLACK);
             padView = new PadView(this, touchMode);
             padView.setGameSurface(mSurface);
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                mSurface.setOnCapturedPointerListener((v, ev) -> padView != null && padView.handleCapturedPointerEvent(ev));
+            }
             mLayout.addView(padView,
                     new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            mSurface.requestFocus();
         }
 
         /* Accessible saves in Android/media/<pkg>/saves */
@@ -119,6 +127,8 @@ public class Re7Activity extends SDLActivity {
         String aspectMode = (in != null && in.hasExtra("aspect_mode")) ? in.getStringExtra("aspect_mode") : prefs.getString(Launcher.PREF_ASPECT, "full");
         String interlacedMode = (in != null && in.hasExtra("interlaced_mode")) ? in.getStringExtra("interlaced_mode") : prefs.getString(Launcher.PREF_INTERLACED, "auto");
         boolean gpuProf = (in != null && in.hasExtra("gpu_prof")) ? in.getBooleanExtra("gpu_prof", false) : prefs.getBoolean(Launcher.PREF_GPU_PROF, false);
+        int frameQueue = (in != null && in.hasExtra("frame_queue")) ? in.getIntExtra("frame_queue", 1) : prefs.getInt(Launcher.PREF_FRAME_QUEUE, 1);
+        boolean tbdrSafe = (in != null && in.hasExtra("tbdr_safe")) ? in.getBooleanExtra("tbdr_safe", true) : prefs.getBoolean(Launcher.PREF_TBDR_SAFE, true);
 
         nativeSetenv("W64_GFX_PRESET", preset);
         nativeSetenv("W64_FPS_CAP", String.valueOf(fpsCap));
@@ -127,6 +137,8 @@ public class Re7Activity extends SDLActivity {
         nativeSetenv("W64_PROF", perfLog ? "1" : "0");
         nativeSetenv("HP_STUTTER", perfLog ? "1" : "0");
         nativeSetenv("HP_GPU_PROF", gpuProf ? "1" : "0");
+        nativeSetenv("HP_MAX_FRAME_LATENCY", String.valueOf(frameQueue));
+        nativeSetenv("HP_TBDR_SAFE", tbdrSafe ? "1" : "0");
         if ("on".equals(interlacedMode)) nativeSetenv("HP_RE2_INTERLACED", "1");
         else if ("off".equals(interlacedMode)) nativeSetenv("HP_RE2_INTERLACED", "0");
         else nativeSetenv("HP_RE2_INTERLACED", "");
@@ -257,9 +269,26 @@ public class Re7Activity extends SDLActivity {
         return super.dispatchKeyEvent(event);
     }
 
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && mSurface != null) {
+            mSurface.requestFocus();
+            if (padView != null && PadView.hasHardwareMouse()) {
+                mSurface.post(() -> padView.ensureMouseCapture());
+            }
+        }
+    }
+
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        if ("auto".equals(touchMode) && padView != null && event.getDeviceId() > 0
-                && (event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
+        int src = event.getSource();
+        if ((src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                || (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) {
+            if (mSurface != null && !mSurface.hasFocus()) mSurface.requestFocus();
+            if ("auto".equals(touchMode) && padView != null && event.getDeviceId() > 0) {
+                padView.hideForGamepad();
+            }
+        } else if ("auto".equals(touchMode) && padView != null && event.getDeviceId() > 0
+                && (src & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
             padView.hideForGamepad();
         }
         return super.dispatchGenericMotionEvent(event);

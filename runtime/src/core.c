@@ -300,6 +300,9 @@ static uint8_t classify_hle_fast(const char *name)
         if (!strcmp(name, "ReleaseSRWLockShared"))    return W64_HLE_FAST_REL_SRW_S;
         if (!strcmp(name, "ReleaseSRWLockExclusive")) return W64_HLE_FAST_REL_SRW_X;
         break;
+    case 'T':
+        if (!strcmp(name, "TlsGetValue")) return W64_HLE_FAST_TLS_GET;
+        break;
     case 'W':
         if (!strcmp(name, "WakeConditionVariable"))    return W64_HLE_FAST_WAKE_CV;
         if (!strcmp(name, "WakeAllConditionVariable")) return W64_HLE_FAST_WAKE_ALL_CV;
@@ -346,6 +349,7 @@ static treg_t g_threads[256];
 static int g_nthreads, g_live_threads;
 static __thread treg_t *t_reg;
 const char *w64_current_hostfn(void) { return g_slots[t_cur_slot].name ? g_slots[t_cur_slot].name : "?"; }
+void w64_reset_prof_slot(void) { if (t_reg) t_reg->slot = -1; t_cur_slot = 0; }
 /* Not implemented: by default log it (once per import) and return 0 like a failed call, so a
  * bring-up run shows every missing function it reaches; W64_HARD_IMPORTS=1 stops instead. */
 static void unimpl_import(CPU *c)

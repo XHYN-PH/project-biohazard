@@ -1,7 +1,7 @@
 #!/bin/sh
 # One-shot Dual-Mode Android APK build for RE Engine (2019) (arm64-v8a):
-#   tools/build.sh --lazy                                  -> out/ProjectBaker-Android-Lazy-<ver>.apk
-#   tools/build.sh --aot <game dir | ZIP | re7.exe> [opts] -> out/ProjectBaker-Android-AOT-<ver>.apk
+#   tools/build.sh --lazy                                  -> out/ProjectBiohazard-Android-Lazy-<ver>.apk
+#   tools/build.sh --aot <game dir | ZIP | re7.exe> [opts] -> out/ProjectBiohazard-Android-AOT-<ver>.apk
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -132,9 +132,9 @@ mkdir -p out
 RAW="android/app/build/outputs/apk/release/app-release.apk"
 ALIGNED="$ROOT/work/re2-aligned.apk"
 if [ "$MODE" = "aot" ]; then
-  OUT="out/ProjectBaker-Android-AOT-$VER.apk"
+  OUT="out/ProjectBiohazard-Android-AOT-$VER.apk"
 else
-  OUT="out/ProjectBaker-Android-Lazy-$VER.apk"
+  OUT="out/ProjectBiohazard-Android-Lazy-$VER.apk"
 fi
 "$BT/zipalign" -f -P 16 4 "$RAW" "$ALIGNED"
 "$BT/apksigner" sign --ks "$RE2_KEYSTORE" --ks-pass "pass:$RE2_KEYSTORE_PASSWORD" \

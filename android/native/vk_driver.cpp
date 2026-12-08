@@ -1,4 +1,4 @@
-// Custom Vulkan driver loader via libadrenotools (BSD-2-Clause) for Project Nemesis (RE Engine 2019).
+// Custom Vulkan driver loader via libadrenotools (BSD-2-Clause) for Project Biohazard (RE Engine 2017).
 // Supports:
 //   - RE2_VK_DRIVER=auto   : Auto-select bundled Mesa Turnip ONLY on Adreno 6xx; System Vulkan on
 //                            Adreno 7xx/8xx and Mali/Immortalis/Xclipse.

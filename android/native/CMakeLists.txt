@@ -38,7 +38,7 @@ endif()
 target_compile_options(main PRIVATE $<$<COMPILE_LANGUAGE:C>:-O3 -march=armv8.2-a+dotprod+fp16 -flto=thin -fvisibility=hidden -g -fwrapv -fno-strict-aliasing -ffp-contract=off -fsigned-char -Wno-unused-function>
     $<$<COMPILE_LANGUAGE:CXX>:-O3 -march=armv8.2-a+dotprod+fp16 -flto=thin -fvisibility=hidden -std=c++17 -w>)
 target_link_options(main PRIVATE "-flto=thin")
-target_link_libraries(main PRIVATE SDL3::SDL3-shared hp_dxvk vulkan log android m)
+target_link_libraries(main PRIVATE SDL3::SDL3-shared hp_dxvk vulkan log android mediandk m)
 if(W64_LAZY_JIT)
   target_link_libraries(main PRIVATE "${RE2_JIT_LIB}" dl)
 endif()

@@ -176,7 +176,7 @@ final class GameImporter {
             for (File f : fs) {
                 String n = f.getName().toLowerCase(Locale.ROOT);
                 if (f.isFile() && f.canRead() && n.endsWith(".zip")
-                        && (!dir.equals(HUB_FALLBACK) || n.startsWith("re7") || n.startsWith("project-nemesis") || n.startsWith("nemesis")))
+                        && (!dir.equals(HUB_FALLBACK) || n.startsWith("re7") || n.startsWith("project-biohazard") || n.startsWith("biohazard")))
                     return f;
             }
         }

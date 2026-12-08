@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Clean-room repository audit for project-nemesis.
+"""Clean-room repository audit for project-biohazard.
 Verifies no copyrighted game files, lifted C code, binaries, APKs, keystores,
 private LAN IPs, or internal infrastructure names are tracked or staged in git."""
 import pathlib, re, subprocess, sys

@@ -105,8 +105,10 @@ enum {
     W64_HLE_FAST_SQRT,
     W64_HLE_FAST_SIN,
     W64_HLE_FAST_COS,
+    W64_HLE_FAST_TLS_GET,
 };
 extern uint8_t g_w64_hle_fast[W64_SENT_SLOTS];
+void w64_reset_prof_slot(void);
 
 /* ---- host -> guest calls ---- */
 uint64_t w64_call(CPU *c, uint64_t fn, int n, ...);           /* integer/pointer args */

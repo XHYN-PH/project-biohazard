@@ -661,7 +661,16 @@ static void pace_frame_if_capped() {
 }
 extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t sync, uint32_t flags, const void* params) {
     static int sync_ovr = -2;
-    if (sync_ovr == -2) { const char* e = getenv("HP_SYNC_INTERVAL"); sync_ovr = e && *e ? atoi(e) : -1; }
+    if (sync_ovr == -2) {
+        const char* e = getenv("HP_SYNC_INTERVAL");
+#ifdef __ANDROID__
+        /* Default to sync=0 on Android: our monotonic pace_frame_if_capped() paces 30/48/60 fps
+         * cleanly without FIFO VSync queuing 2-4 frames of controller latency. */
+        sync_ovr = (e && *e) ? atoi(e) : 0;
+#else
+        sync_ovr = (e && *e) ? atoi(e) : -1;
+#endif
+    }
     if (sync_ovr >= 0) sync = (uint32_t)sync_ovr;
     int st = stutter_on();
     uint64_t pt0 = st ? mono_us() : 0;

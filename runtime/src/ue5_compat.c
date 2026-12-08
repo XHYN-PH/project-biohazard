@@ -1645,12 +1645,21 @@ static void k32_WritePrivateProfileStringW_(CPU *c)
     ini_resolve_path(f8, rpath, sizeof rpath, 0);
     ini_resolve_path(f8, wpath, sizeof wpath, 1);
 
-    /* Never let in-game preset changes switch re2_config.ini to DirectX12 (DXVK D3D11 backend only). */
-    if (key8 && val8 &&
-        (strcasecmp(key8, "TargetPlatform") == 0 || strcasecmp(key8, "PCDXver") == 0 || strcasecmp(key8, "Capability") == 0) &&
-        strncasecmp(val8, "DirectX12", 9) == 0) {
-        free(val8);
-        val8 = strdup("DirectX11");
+    /* Never let in-game preset changes break Android DXVK D3D11 rendering, lock resolution to 1080p,
+     * enable FIFO VSync input lag, or turn on HDRMode on an SDR Vulkan swapchain. */
+    if (key8 && val8) {
+        if ((strcasecmp(key8, "TargetPlatform") == 0 || strcasecmp(key8, "PCDXver") == 0 || strcasecmp(key8, "Capability") == 0) &&
+            strncasecmp(val8, "DirectX12", 9) == 0) {
+            free(val8); val8 = strdup("DirectX11");
+        } else if (strcasecmp(key8, "VSync") == 0 && strcasecmp(val8, "true") == 0) {
+            free(val8); val8 = strdup("false");
+        } else if (strcasecmp(key8, "HDRMode") == 0 && strcmp(val8, "0") != 0) {
+            free(val8); val8 = strdup("0");
+        } else if (strcasecmp(key8, "FullScreenMode") == 0 && strcasecmp(val8, "true") == 0) {
+            free(val8); val8 = strdup("false");
+        } else if (strcasecmp(key8, "WindowMode") == 0 && strcasecmp(val8, "FullScreen") == 0) {
+            free(val8); val8 = strdup("Borderless");
+        }
     }
 
     if (getenv("W64_INI_LOG")) {

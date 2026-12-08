@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Original procedural launcher icon (rain-slicked midnight steel + crimson/ivory octagonal crest)
-for Project Nemesis (RE Engine 2019) across all mipmap densities. Pure Python (zero external assets).
+for Project Biohazard (RE Engine 2017) across all mipmap densities. Pure Python (zero external assets).
 usage: make_icon.py <res dir>"""
 import math, os, struct, sys, zlib
 

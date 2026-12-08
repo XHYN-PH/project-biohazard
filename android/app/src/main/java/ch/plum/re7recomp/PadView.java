@@ -5,15 +5,15 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.Build;
 import android.util.SparseArray;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * RE Engine (2017) touch gamepad overlay driving XInput pad 0 + right-side drag look (Re7Activity.native*).
- * Includes D-Pad quick-weapon shortcuts (Up/Down/Left/Right), Aim (LT), Fire (RT), Reload (X),
- * Inventory (Y), Interact (A), Cancel/Quick-Turn (B), Run (LB), Sub-Weapon (RB), Map (Back), Pause (Start).
+ * RE Engine (2017) touch gamepad overlay driving XInput pad 0 (Left Stick + Right Stick + D-Pad +
+ * A/B/X/Y/LB/RB/LT/RT/LS/RS/Map/Start) + empty-screen drag look + Android Pointer Capture for hardware mice.
  */
 public class PadView extends View {
     static final int DPAD_UP = 0x1, DPAD_DOWN = 0x2, DPAD_LEFT = 0x4, DPAD_RIGHT = 0x8;
@@ -40,11 +40,14 @@ public class PadView extends View {
     private boolean shown;
     private View gameSurface;
     private float lookX, lookY;
+    private int lastMouseBtns;
 
     void setGameSurface(View v) { this.gameSurface = v; }
     static final float LOOK_GAIN = 1.0f;
     private final SparseArray<Integer> owner = new SparseArray<>();
-    private float stickCx, stickCy, stickR, lx, ly, rx, ry, rsX0, rsY0;
+    private float stickCx, stickCy, stickR;
+    private float rStickCx, rStickCy, rStickR;
+    private float lx, ly, rx, ry, rsX0, rsY0;
     private long rsT0;
     private boolean rsMoved;
     private int held;
@@ -62,6 +65,22 @@ public class PadView extends View {
         return false;
     }
 
+    public static boolean hasHardwareMouse() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d == null) continue;
+            int src = d.getSources();
+            if ((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                    || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)
+                continue;
+            if ((src & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
+                    || (src & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void hideForGamepad() {
         if (shown) {
             shown = false;
@@ -70,8 +89,18 @@ public class PadView extends View {
         }
     }
 
+    public void ensureMouseCapture() {
+        if (Build.VERSION.SDK_INT >= 26 && gameSurface != null) {
+            if (!gameSurface.hasFocus()) gameSurface.requestFocus();
+            if (!gameSurface.hasPointerCapture()) gameSurface.requestPointerCapture();
+        }
+    }
+
     public PadView(Context c, String touchMode) {
         super(c);
+        /* Keep PadView non-focusable so SDLSurface always retains Android focus for external gamepads & keyboards. */
+        setFocusable(false);
+        setFocusableInTouchMode(false);
         if ("on".equals(touchMode)) shown = true;
         else if ("off".equals(touchMode)) shown = false;
         else shown = !hasHardwareGamepad();
@@ -84,30 +113,36 @@ public class PadView extends View {
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         float u = Math.min(w, h) / 12f;
+        /* Left analog stick */
         stickR = u * 1.55f; stickCx = u * 2.3f; stickCy = h - u * 2.5f;
-        float cx = w - u * 2.5f, cy = h - u * 2.7f, b = u * 0.72f, d = u * 1.22f;
+        /* Right analog stick (camera / aiming) positioned cleanly left of A/B/X/Y with no overlap */
+        rStickR = u * 1.45f; rStickCx = w - u * 5.9f; rStickCy = h - u * 2.35f;
+        /* Face buttons (A/B/X/Y) shifted slightly up so Right Stick has generous thumb clearance */
+        float cx = w - u * 2.4f, cy = h - u * 4.1f, b = u * 0.68f, d = u * 1.15f;
         btns[0].r.set(cx - b, cy + d - b, cx + b, cy + d + b);   // A bottom
         btns[1].r.set(cx + d - b, cy - b, cx + d + b, cy + b);   // B right
         btns[2].r.set(cx - d - b, cy - b, cx - d + b, cy + b);   // X left
         btns[3].r.set(cx - b, cy - d - b, cx + b, cy - d + b);   // Y top
         float sw = u * 2.1f, sh = u * 0.9f;
-        btns[4].r.set(u * 0.5f, h - u * 6.4f, u * 0.5f + sw, h - u * 6.4f + sh);         // LB
-        btns[6].r.set(u * 0.5f, h - u * 7.6f, u * 0.5f + sw, h - u * 7.6f + sh);         // LT (Aim)
-        btns[5].r.set(w - u * 0.5f - sw, h - u * 6.4f, w - u * 0.5f, h - u * 6.4f + sh); // RB
-        btns[7].r.set(w - u * 0.5f - sw, h - u * 7.6f, w - u * 0.5f, h - u * 7.6f + sh); // RT (Fire)
+        btns[4].r.set(u * 0.5f, h - u * 7.5f, u * 0.5f + sw, h - u * 7.5f + sh);         // LB
+        btns[6].r.set(u * 0.5f, h - u * 8.7f, u * 0.5f + sw, h - u * 8.7f + sh);         // LT (Aim)
+        btns[5].r.set(w - u * 0.5f - sw, h - u * 7.5f, w - u * 0.5f, h - u * 7.5f + sh); // RB
+        btns[7].r.set(w - u * 0.5f - sw, h - u * 8.7f, w - u * 0.5f, h - u * 8.7f + sh); // RT (Fire)
         btns[8].r.set(w / 2f - u * 2.5f, u * 0.4f, w / 2f - u * 0.35f, u * 1.2f);        // Back (Map)
         btns[9].r.set(w / 2f + u * 0.35f, u * 0.4f, w / 2f + u * 2.5f, u * 1.2f);        // Start
-        float sb = u * 0.52f;
-        btns[10].r.set(stickCx + stickR * 1.25f - sb, stickCy + stickR * 0.85f - sb, stickCx + stickR * 1.25f + sb, stickCy + stickR * 0.85f + sb);
-        btns[11].r.set(cx - d * 2.25f - sb, cy + d - sb, cx - d * 2.25f + sb, cy + d + sb);
-        /* D-Pad (RE2 Quick Weapon Slots) positioned cleanly right of the left stick */
-        float dcx = stickCx + u * 3.1f, dcy = h - u * 4.4f, db = u * 0.48f, dd = u * 1.06f;
+        float sb = u * 0.50f;
+        btns[10].r.set(stickCx + stickR * 1.25f - sb, stickCy + stickR * 0.85f - sb,
+                       stickCx + stickR * 1.25f + sb, stickCy + stickR * 0.85f + sb);     // LS
+        btns[11].r.set(rStickCx - rStickR * 1.25f - sb, rStickCy + rStickR * 0.85f - sb,
+                       rStickCx - rStickR * 1.25f + sb, rStickCy + rStickR * 0.85f + sb); // RS
+        /* D-Pad (Quick Weapon Slots) right of Left Stick */
+        float dcx = stickCx + u * 3.1f, dcy = h - u * 4.7f, db = u * 0.46f, dd = u * 1.02f;
         btns[12].r.set(dcx - db, dcy - dd - db, dcx + db, dcy - dd + db); // Up
         btns[13].r.set(dcx - db, dcy + dd - db, dcx + db, dcy + dd + db); // Down
         btns[14].r.set(dcx - dd - db, dcy - db, dcx - dd + db, dcy + db); // Left
         btns[15].r.set(dcx + dd - db, dcy - db, dcx + dd + db, dcy + db); // Right
         toggle.set(w - u * 2.0f, u * 0.4f, w - u * 0.4f, u * 1.2f);
-        text.setTextSize(u * 0.42f);
+        text.setTextSize(u * 0.40f);
     }
 
     @Override protected void onDraw(Canvas cv) {
@@ -116,11 +151,25 @@ public class PadView extends View {
         cv.drawRoundRect(toggle, 12, 12, stroke);
         cv.drawText(shown ? "Pad ✕" : "Pad", toggle.centerX(), toggle.centerY() + text.getTextSize() / 3, text);
         if (!shown) return;
+
+        /* Left Stick */
         fill.setColor(Color.argb(58, 255, 255, 255));
         cv.drawCircle(stickCx, stickCy, stickR, fill);
         cv.drawCircle(stickCx, stickCy, stickR, stroke);
+        float lkx = stickCx + lx * stickR, lky = stickCy - ly * stickR;
         fill.setColor(Color.argb(145, 255, 255, 255));
-        cv.drawCircle(stickCx + lx * stickR, stickCy - ly * stickR, stickR * 0.4f, fill);
+        cv.drawCircle(lkx, lky, stickR * 0.4f, fill);
+        cv.drawText("L", lkx, lky + text.getTextSize() / 3, text);
+
+        /* Right Stick */
+        fill.setColor(Color.argb(58, 255, 255, 255));
+        cv.drawCircle(rStickCx, rStickCy, rStickR, fill);
+        cv.drawCircle(rStickCx, rStickCy, rStickR, stroke);
+        float rkx = rStickCx + rx * rStickR, rky = rStickCy - ry * rStickR;
+        fill.setColor(Color.argb(145, 255, 255, 255));
+        cv.drawCircle(rkx, rky, rStickR * 0.4f, fill);
+        cv.drawText("R", rkx, rky + text.getTextSize() / 3, text);
+
         for (Btn b : btns) {
             boolean down = (held & b.bits) != 0;
             fill.setColor(down ? Color.argb(175, 218, 56, 58) : Color.argb(75, 0, 0, 0));
@@ -134,7 +183,9 @@ public class PadView extends View {
         if (toggle.contains(x, y)) return -3;
         if (!shown) return -2;
         float dx = x - stickCx, dy = y - stickCy;
-        if (dx * dx + dy * dy < stickR * stickR * 2.1f) return -1;
+        if (dx * dx + dy * dy < stickR * stickR * 1.9f) return -1;
+        float rdx = x - rStickCx, rdy = y - rStickCy;
+        if (rdx * rdx + rdy * rdy < rStickR * rStickR * 1.9f) return -4;
         for (int i = 0; i < btns.length; i++) {
             RectF r = new RectF(btns[i].r);
             r.inset(-r.width() * 0.14f, -r.height() * 0.14f);
@@ -143,7 +194,115 @@ public class PadView extends View {
         return -2;
     }
 
+    private static boolean isMouseEvent(MotionEvent e) {
+        int src = e.getSource();
+        if ((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)
+            return false;
+        if ((src & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
+                || (src & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE)
+            return true;
+        return e.getPointerCount() > 0 && e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE;
+    }
+
+    private void syncMouseButtons(int cur) {
+        int diff = cur ^ lastMouseBtns;
+        if (diff == 0) return;
+        lastMouseBtns = cur;
+        if ((diff & MotionEvent.BUTTON_PRIMARY) != 0)
+            Re7Activity.nativeMouseButton(1, (cur & MotionEvent.BUTTON_PRIMARY) != 0);
+        if ((diff & MotionEvent.BUTTON_SECONDARY) != 0)
+            Re7Activity.nativeMouseButton(2, (cur & MotionEvent.BUTTON_SECONDARY) != 0);
+        if ((diff & MotionEvent.BUTTON_TERTIARY) != 0)
+            Re7Activity.nativeMouseButton(3, (cur & MotionEvent.BUTTON_TERTIARY) != 0);
+        if ((diff & MotionEvent.BUTTON_BACK) != 0)
+            Re7Activity.nativeMouseButton(4, (cur & MotionEvent.BUTTON_BACK) != 0);
+        if ((diff & MotionEvent.BUTTON_FORWARD) != 0)
+            Re7Activity.nativeMouseButton(5, (cur & MotionEvent.BUTTON_FORWARD) != 0);
+    }
+
+    public boolean handleCapturedPointerEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        switch (a) {
+        case MotionEvent.ACTION_MOVE:
+        case MotionEvent.ACTION_HOVER_MOVE: {
+            float dx = e.getX(), dy = e.getY();
+            if (dx != 0f || dy != 0f) Re7Activity.nativeMouseMove(dx, dy, true);
+            syncMouseButtons(e.getButtonState());
+            return true;
+        }
+        case MotionEvent.ACTION_BUTTON_PRESS:
+        case MotionEvent.ACTION_BUTTON_RELEASE:
+        case MotionEvent.ACTION_DOWN:
+        case MotionEvent.ACTION_UP: {
+            syncMouseButtons(e.getButtonState());
+            return true;
+        }
+        case MotionEvent.ACTION_SCROLL: {
+            float v = e.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            if (v != 0f) Re7Activity.nativeMouseWheel(Math.round(v * 120f));
+            return true;
+        }
+        default:
+            syncMouseButtons(e.getButtonState());
+            return true;
+        }
+    }
+
+    @Override public boolean onGenericMotionEvent(MotionEvent e) {
+        if (isMouseEvent(e)) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_HOVER_MOVE) {
+                float nx, ny;
+                if (gameSurface != null && gameSurface.getWidth() > 0 && gameSurface.getHeight() > 0) {
+                    nx = Math.max(0f, Math.min(1f, (e.getX() - gameSurface.getX()) / gameSurface.getWidth()));
+                    ny = Math.max(0f, Math.min(1f, (e.getY() - gameSurface.getY()) / gameSurface.getHeight()));
+                } else {
+                    nx = e.getX() / Math.max(1, getWidth());
+                    ny = e.getY() / Math.max(1, getHeight());
+                }
+                Re7Activity.nativeMouseMove(nx, ny, false);
+                return true;
+            }
+            if (a == MotionEvent.ACTION_SCROLL) {
+                float v = e.getAxisValue(MotionEvent.AXIS_VSCROLL);
+                if (v != 0f) Re7Activity.nativeMouseWheel(Math.round(v * 120f));
+                return true;
+            }
+            if (a == MotionEvent.ACTION_BUTTON_PRESS || a == MotionEvent.ACTION_BUTTON_RELEASE) {
+                if (a == MotionEvent.ACTION_BUTTON_PRESS) ensureMouseCapture();
+                syncMouseButtons(e.getButtonState());
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (isMouseEvent(e)) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                if (toggle.contains(e.getX(), e.getY())) {
+                    shown = !shown; release(); invalidate(); return true;
+                }
+                ensureMouseCapture();
+            }
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_UP
+                    || a == MotionEvent.ACTION_BUTTON_PRESS || a == MotionEvent.ACTION_BUTTON_RELEASE) {
+                int bs = e.getButtonState();
+                if (a == MotionEvent.ACTION_DOWN && bs == 0) bs = MotionEvent.BUTTON_PRIMARY;
+                syncMouseButtons(bs);
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                float nx = e.getX() / Math.max(1, getWidth());
+                float ny = e.getY() / Math.max(1, getHeight());
+                Re7Activity.nativeMouseMove(nx, ny, false);
+                syncMouseButtons(e.getButtonState());
+            } else if (a == MotionEvent.ACTION_CANCEL) {
+                syncMouseButtons(0);
+            }
+            return true;
+        }
+
         int a = e.getActionMasked(), idx = e.getActionIndex(), id = e.getPointerId(idx);
         switch (a) {
         case MotionEvent.ACTION_DOWN: case MotionEvent.ACTION_POINTER_DOWN: {
@@ -164,6 +323,7 @@ public class PadView extends View {
             if (a == MotionEvent.ACTION_CANCEL || a == MotionEvent.ACTION_UP) owner.clear();
             if (h != null) {
                 if (h == -1) { lx = 0; ly = 0; }
+                if (h == -4) { rx = 0; ry = 0; }
                 if (h == -2) {
                     if (!rsMoved && e.getEventTime() - rsT0 < 300) {
                         float tx = e.getX(idx), ty = e.getY(idx);
@@ -198,6 +358,10 @@ public class PadView extends View {
                 float dx = (x - stickCx) / stickR, dy = (y - stickCy) / stickR, m = (float) Math.hypot(dx, dy);
                 if (m > 1) { dx /= m; dy /= m; }
                 if (dx != lx || -dy != ly) { lx = dx; ly = -dy; padChanged = true; }
+            } else if (h == -4) {
+                float dx = (x - rStickCx) / rStickR, dy = (y - rStickCy) / rStickR, m = (float) Math.hypot(dx, dy);
+                if (m > 1) { dx /= m; dy /= m; }
+                if (dx != rx || -dy != ry) { rx = dx; ry = -dy; padChanged = true; }
             } else if (h == -2) {
                 if (Math.hypot(x - rsX0, y - rsY0) > Math.max(stickR * 0.15f, 12f)) rsMoved = true;
                 if (rsMoved) Re7Activity.nativeLook((x - lookX) * LOOK_GAIN / getWidth(), (y - lookY) * LOOK_GAIN / getHeight());

@@ -750,7 +750,54 @@ static void SystemParametersInfoW_(CPU *c)
 /* ------------------------------------------------------------------ keyboard / mouse state */
 static uint8_t g_keys[256];
 void w64_user32_key_state(int vk, int down) { if (vk >= 0 && vk < 256) g_keys[vk] = down ? 0x80 : 0; }
+void w64_user32_raw_mouse(int dx, int dy, uint16_t buttons, int16_t wheel);
 void w64_user32_mouse_pos(int x, int y) { g_mx = x; g_my = y; }
+void w64_user32_mouse_delta(int dx, int dy)
+{
+    screen_init();
+    int nx = g_mx + dx, ny = g_my + dy;
+    if (nx < 0) nx = 0;
+    if (ny < 0) ny = 0;
+    if (g_sw > 0 && nx >= g_sw) nx = g_sw - 1;
+    if (g_sh > 0 && ny >= g_sh) ny = g_sh - 1;
+    g_mx = nx;
+    g_my = ny;
+    uint32_t mk = (g_keys[0x01] ? 0x0001u : 0u) | (g_keys[0x02] ? 0x0002u : 0u) | (g_keys[0x04] ? 0x0010u : 0u);
+    uint64_t lp = ((uint64_t)(uint16_t)g_mx) | ((uint64_t)(uint16_t)g_my << 16);
+    w64_user32_post_input(0x0200 /* WM_MOUSEMOVE */, mk, lp);
+    if (dx || dy) w64_user32_raw_mouse(dx, dy, 0, 0);
+}
+void w64_user32_mouse_btn(int btn, int down)
+{
+    /* btn: 1=left, 2=right, 3=middle, 4=x1, 5=x2 */
+    int vk = 0;
+    uint32_t msg = 0;
+    uint16_t ri = 0;
+    switch (btn) {
+    case 1: vk = 0x01; msg = down ? 0x0201u : 0x0202u; ri = down ? 0x0001u : 0x0002u; break;
+    case 2: vk = 0x02; msg = down ? 0x0204u : 0x0205u; ri = down ? 0x0004u : 0x0008u; break;
+    case 3: vk = 0x04; msg = down ? 0x0207u : 0x0208u; ri = down ? 0x0010u : 0x0020u; break;
+    case 4: vk = 0x05; msg = down ? 0x020Bu : 0x020Cu; ri = down ? 0x0040u : 0x0080u; break;
+    case 5: vk = 0x06; msg = down ? 0x020Bu : 0x020Cu; ri = down ? 0x0100u : 0x0200u; break;
+    default: return;
+    }
+    w64_user32_key_state(vk, down);
+    uint32_t wp = (g_keys[0x01] ? 0x0001u : 0u) | (g_keys[0x02] ? 0x0002u : 0u) | (g_keys[0x04] ? 0x0010u : 0u);
+    if (btn == 4) wp |= (1u << 16);
+    if (btn == 5) wp |= (2u << 16);
+    uint64_t lp = ((uint64_t)(uint16_t)g_mx) | ((uint64_t)(uint16_t)g_my << 16);
+    w64_user32_post_input(msg, wp, lp);
+    w64_user32_raw_mouse(0, 0, ri, 0);
+}
+void w64_user32_mouse_wheel(int wheel)
+{
+    if (!wheel) return;
+    uint32_t wp = ((uint32_t)(uint16_t)(int16_t)wheel << 16)
+        | (g_keys[0x01] ? 0x0001u : 0u) | (g_keys[0x02] ? 0x0002u : 0u) | (g_keys[0x04] ? 0x0010u : 0u);
+    uint64_t lp = ((uint64_t)(uint16_t)g_mx) | ((uint64_t)(uint16_t)g_my << 16);
+    w64_user32_post_input(0x020A /* WM_MOUSEWHEEL */, wp, lp);
+    w64_user32_raw_mouse(0, 0, 0, (int16_t)wheel);
+}
 static void GetKeyState_(CPU *c) { int vk = AI(0) & 0xFF; RET((uint16_t)(g_keys[vk] ? 0xFF80 : 0)); }
 static void GetAsyncKeyState_(CPU *c) { int vk = AI(0) & 0xFF; RET((uint16_t)(g_keys[vk] ? 0x8000 : 0)); }
 static void GetCursorPos_(CPU *c) { int32_t *p = AP(0); p[0] = g_mx; p[1] = g_my; RET(1); }

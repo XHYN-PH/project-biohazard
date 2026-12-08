@@ -33,6 +33,10 @@ volatile int g_w64_paused = 0;
 void w64_user32_post_input(uint32_t msg, uint64_t wp, uint64_t lp);
 void w64_user32_key_state(int vk, int down);
 void w64_user32_mouse_pos(int x, int y);
+void w64_user32_mouse_delta(int dx, int dy);
+void w64_user32_mouse_btn(int btn, int down);
+void w64_user32_mouse_wheel(int wheel);
+int w64_user32_cursor_shown(void);
 void w64_user32_raw_mouse(int dx, int dy, uint16_t buttons, int16_t wheel);
 void w64_user32_key(int vk, int down);
 void w64_user32_click(int x, int y);
@@ -228,19 +232,19 @@ static uint16_t xbutton(int b)
 
 static int16_t inv(int16_t v) { return v == -32768 ? 32767 : (int16_t)-v; }
 
-static void gamepad_event(const SDL_Event *e)
+static int gamepad_event_update(const SDL_Event *e)
 {
     switch (e->type) {
     case SDL_EVENT_GAMEPAD_ADDED:
         if (!g_pad) { g_pad = SDL_OpenGamepad(e->gdevice.which); w64_log("[android] gamepad %s", g_pad ? SDL_GetGamepadName(g_pad) : "?"); }
-        break;
+        return 1;
     case SDL_EVENT_GAMEPAD_REMOVED:
         if (g_pad && SDL_GetGamepadID(g_pad) == e->gdevice.which) { SDL_CloseGamepad(g_pad); g_pad = NULL; memset(&g_hw, 0, sizeof g_hw); }
-        break;
+        return 1;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP: {
         uint16_t m = xbutton(e->gbutton.button);
         if (e->gbutton.down) g_hw.buttons |= m; else g_hw.buttons &= (uint16_t)~m;
-        break;
+        return 1;
     }
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
         int16_t v = e->gaxis.value;
@@ -252,11 +256,10 @@ static void gamepad_event(const SDL_Event *e)
         case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: g_hw.lt = (uint8_t)(v > 0 ? v >> 7 : 0); break;
         case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: g_hw.rt = (uint8_t)(v > 0 ? v >> 7 : 0); break;
         }
-        break;
+        return 1;
     }
-    default: return;
+    default: return 0;
     }
-    pad_publish();
 }
 
 JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeSetPad(JNIEnv *env, jclass cls, jint buttons, jint lt, jint rt,
@@ -301,6 +304,40 @@ JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeKey(JNIEnv *env,
 {
     (void)env; (void)cls;
     if (vk) w64_user32_key((int)vk, down ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeMouseMove(JNIEnv *env, jclass cls, jfloat x, jfloat y, jboolean relative)
+{
+    (void)env; (void)cls;
+    if (relative) {
+        int dx = (int)(x + (x >= 0 ? 0.5f : -0.5f));
+        int dy = (int)(y + (y >= 0 ? 0.5f : -0.5f));
+        if (dx || dy) w64_user32_mouse_delta(dx, dy);
+    } else {
+        int px = (int)(x * (float)(g_sw > 0 ? g_sw : 1280));
+        int py = (int)(y * (float)(g_sh > 0 ? g_sh : 720));
+        w64_user32_mouse_pos(px, py);
+        uint64_t lp = ((uint64_t)(uint16_t)px) | ((uint64_t)(uint16_t)py << 16);
+        w64_user32_post_input(0x0200 /* WM_MOUSEMOVE */, 0, lp);
+    }
+}
+
+JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeMouseButton(JNIEnv *env, jclass cls, jint btn, jboolean down)
+{
+    (void)env; (void)cls;
+    w64_user32_mouse_btn((int)btn, down ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeMouseWheel(JNIEnv *env, jclass cls, jint wheel)
+{
+    (void)env; (void)cls;
+    w64_user32_mouse_wheel((int)wheel);
+}
+
+JNIEXPORT jboolean JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeCursorShown(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    return w64_user32_cursor_shown() ? JNI_TRUE : JNI_FALSE;
 }
 
 static int vk_from_scancode(int sc)
@@ -348,14 +385,16 @@ static void seed_re7_config(const char *userdir, int sw, int sh, int fps_cap, co
     snprintf(dir, sizeof dir, "%s/game_overlay", userdir);
     mkdirs(dir);
     snprintf(p, sizeof p, "%s/re7_config.ini", dir);
-    snprintf(mp, sizeof mp, "%s/.cfg_re7_v1", userdir);
+    snprintf(mp, sizeof mp, "%s/.cfg_re7_v2", userdir);
     long pages = sysconf(_SC_PHYS_PAGES), ps = sysconf(_SC_PAGESIZE);
     uint64_t ram = (pages > 0 && ps > 0) ? (uint64_t)pages * (uint64_t)ps : (8ull << 30);
     int low_ram = (ram <= (9ull << 30));
     int is_low = (preset && strcmp(preset, "low") == 0);
     int is_high = (preset && strcmp(preset, "high") == 0);
     const char *il_env = getenv("HP_RE2_INTERLACED");
-    int auto_il = is_low || (low_ram && (fps_cap == 30 || sw >= 1600));
+    /* Never auto-enable Interlaced on Low (checkerboard rendering corrupts textures without TAA);
+     * only enable Interlaced when explicitly requested or on low-RAM >= 900p. */
+    int auto_il = (low_ram && sw >= 1600);
     int rmethod = (il_env && *il_env) ? (atoi(il_env) != 0 ? 1 : 0) : (auto_il ? 1 : 0);
     char want_sig[128], have_sig[128] = "";
     snprintf(want_sig, sizeof want_sig, "%s:%d:%dx%d:r%d:m%d\n",
@@ -391,6 +430,9 @@ static void seed_re7_config(const char *userdir, int sw, int sh, int fps_cap, co
         tex = low_ram ? "STANDARD" : "HIGH"; samp = "Anisotropic16"; mesh = "HIGH"; aa = "FXAA+TAA";
         shd = "HIGH"; ao = "HBAO+"; ssr = "ON"; ssss = "ON"; bloom = "true"; flare = "true"; dof = "true";
     }
+    /* RE Engine's Interlaced checkerboard renderer requires TAA to reconstruct cleanly. */
+    if (rmethod && strcmp(aa, "TAA") != 0 && strcmp(aa, "FXAA+TAA") != 0)
+        aa = "FXAA+TAA";
     FILE *f = fopen(p, "wb");
     if (!f) return;
     fprintf(f,
@@ -499,6 +541,22 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
         setenv("MESA_SHADER_CACHE_DIR", mcache, 0);
         setenv("XDG_CACHE_HOME", mcache, 0);
     }
+    /* TBDR Safe Mode (default ON for RE Engine 2017): disables aggressive relaxed barriers and
+     * TBDR LOAD_OP_DONT_CARE shortcuts that can cause texture/decal corruption on Adreno/Turnip. */
+    const char *tbdr_safe_env = getenv("HP_TBDR_SAFE");
+    int tbdr_safe = (tbdr_safe_env && *tbdr_safe_env) ? (atoi(tbdr_safe_env) != 0) : 1;
+    if (tbdr_safe) {
+        setenv("HP_DXVK_TBDR_OPT", "0", 1);
+        setenv("HP_DXVK_RP_OPT", "0", 1);
+        setenv("HP_DXVK_NO_ROBUST", "0", 1);
+    } else {
+        setenv("HP_DXVK_TBDR_OPT", "1", 0);
+        setenv("HP_DXVK_RP_OPT", "2", 0);
+    }
+    const char *fq_env = getenv("HP_MAX_FRAME_LATENCY");
+    int frame_q = (fq_env && *fq_env) ? atoi(fq_env) : 1;
+    if (frame_q < 1) frame_q = 1;
+    if (frame_q > 3) frame_q = 3;
     /* Avoid unnecessary mid-frame render-pass splits on tile-based mobile GPUs (Adreno/Mali). */
     setenv("HP_DXVK_IMPLICIT_FLUSH", "0", 0);
     {
@@ -525,11 +583,13 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
         snprintf(confp, sizeof confp, "%s/dxvk.conf", w64_userdir);
         FILE *cf = fopen(confp, "w");
         if (cf) {
-            fputs(
+            fprintf(cf,
                 "d3d11.disableMsaa = True\n"
-                "d3d11.relaxedBarriers = True\n"
+                "d3d11.relaxedBarriers = %s\n"
                 "d3d11.floatControls = False\n"
-                "dxgi.maxFrameLatency = 3\n", cf);
+                "dxgi.maxFrameLatency = %d\n",
+                tbdr_safe ? "False" : "True",
+                frame_q);
             fclose(cf);
             setenv("DXVK_CONFIG_FILE", confp, 0);
         }
@@ -549,7 +609,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) { w64_log("[android] SDL_Init: %s", SDL_GetError()); return 1; }
-    g_win = SDL_CreateWindow("Project Baker", 0, 0, SDL_WINDOW_FULLSCREEN);
+    g_win = SDL_CreateWindow("Project Biohazard", 0, 0, SDL_WINDOW_FULLSCREEN);
     if (!g_win) { w64_log("[android] SDL_CreateWindow: %s", SDL_GetError()); return 1; }
     SDL_GetWindowSizeInPixels(g_win, &g_sw, &g_sh);
     const char *rs = getenv("W64_RENDER_SIZE");
@@ -575,8 +635,8 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     /* Self-describing startup diagnostic header (also persisted for 1-Tap Copy Log). */
     w64_log("[diag] GPU: %s", re2GetDetectedGpu());
     w64_log("[diag] %s", re2GetVulkanDriverSummary());
-    w64_log("[diag] Render: %dx%d | Preset: %s | FPS cap: %d | CPU: %s | Shaders: %s | Interlaced: %s | Telemetry: %s | GpuProf: %s | HUD: %s | Turbo: %s | JIT: re2jit-v4",
-            g_sw, g_sh, preset, fps_cap,
+    w64_log("[diag] Render: %dx%d | Preset: %s | FPS cap: %d | FrameQ: %d | TbdrSafe: %s | CPU: %s | Shaders: %s | Interlaced: %s | Telemetry: %s | GpuProf: %s | HUD: %s | Turbo: %s | JIT: re2jit-v4",
+            g_sw, g_sh, preset, fps_cap, frame_q, tbdr_safe ? "on" : "off",
             getenv("W64_NCPU") && *getenv("W64_NCPU") ? getenv("W64_NCPU") : "auto",
             getenv("HP_DXVK_ASYNC_THREADS") && *getenv("HP_DXVK_ASYNC_THREADS") ? getenv("HP_DXVK_ASYNC_THREADS") : "2",
             (getenv("HP_RE2_INTERLACED") && *getenv("HP_RE2_INTERLACED")) ? (atoi(getenv("HP_RE2_INTERLACED")) ? "on" : "off") : "auto",
@@ -609,32 +669,55 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     for (;;) {
         SDL_Event e;
         if (!SDL_WaitEvent(&e)) break;
-        switch (e.type) {
-        case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
-            key(&e.key);
-            break;
-        case SDL_EVENT_GAMEPAD_ADDED: case SDL_EVENT_GAMEPAD_REMOVED: case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-        case SDL_EVENT_GAMEPAD_BUTTON_UP: case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-            gamepad_event(&e);
-            break;
-        case SDL_EVENT_WINDOW_RESTORED:
-        case SDL_EVENT_WINDOW_SHOWN:
-        case SDL_EVENT_WINDOW_EXPOSED:
-            if (!hp_wsi_has_window()) {
-                attach_surface();
-                if (hp_wsi_has_window()) {
-                    hp_wsi_pause(0, 0);
-                    w64_user32_post_input(WM_ACTIVATEAPP, 1, 0);
+        int pad_dirty = 0;
+        do {
+            switch (e.type) {
+            case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
+                key(&e.key);
+                break;
+            case SDL_EVENT_GAMEPAD_ADDED: case SDL_EVENT_GAMEPAD_REMOVED: case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            case SDL_EVENT_GAMEPAD_BUTTON_UP: case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                if (gamepad_event_update(&e)) pad_dirty = 1;
+                break;
+            case SDL_EVENT_MOUSE_MOTION:
+                if (e.motion.which != SDL_TOUCH_MOUSEID) {
+                    int dx = (int)(e.motion.xrel + (e.motion.xrel >= 0 ? 0.5f : -0.5f));
+                    int dy = (int)(e.motion.yrel + (e.motion.yrel >= 0 ? 0.5f : -0.5f));
+                    if (dx || dy) w64_user32_mouse_delta(dx, dy);
                 }
+                break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:
+                if (e.button.which != SDL_TOUCH_MOUSEID) {
+                    int b = (e.button.button == SDL_BUTTON_LEFT) ? 1 : (e.button.button == SDL_BUTTON_RIGHT) ? 2 :
+                            (e.button.button == SDL_BUTTON_MIDDLE) ? 3 : (e.button.button == SDL_BUTTON_X1) ? 4 :
+                            (e.button.button == SDL_BUTTON_X2) ? 5 : 0;
+                    if (b) w64_user32_mouse_btn(b, e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? 1 : 0);
+                }
+                break;
+            case SDL_EVENT_MOUSE_WHEEL:
+                if (e.wheel.which != SDL_TOUCH_MOUSEID && e.wheel.y != 0.0f)
+                    w64_user32_mouse_wheel((int)(e.wheel.y * 120.0f));
+                break;
+            case SDL_EVENT_WINDOW_RESTORED:
+            case SDL_EVENT_WINDOW_SHOWN:
+            case SDL_EVENT_WINDOW_EXPOSED:
+                if (!hp_wsi_has_window()) {
+                    attach_surface();
+                    if (hp_wsi_has_window()) {
+                        hp_wsi_pause(0, 0);
+                        w64_user32_post_input(WM_ACTIVATEAPP, 1, 0);
+                    }
+                }
+                break;
+            case SDL_EVENT_TERMINATING:
+            case SDL_EVENT_QUIT:
+                w64_shutdown(0);
+                break;
+            default:
+                break;
             }
-            break;
-        case SDL_EVENT_TERMINATING:
-        case SDL_EVENT_QUIT:
-            w64_shutdown(0);
-            break;
-        default:
-            break;
-        }
+        } while (SDL_PollEvent(&e));
+        if (pad_dirty) pad_publish();
     }
     return 0;
 }
