@@ -106,6 +106,13 @@ enum {
     W64_HLE_FAST_SIN,
     W64_HLE_FAST_COS,
     W64_HLE_FAST_TLS_GET,
+    W64_HLE_FAST_STRCAT_S,
+    W64_HLE_FAST_STRCPY_S,
+    W64_HLE_FAST_STRNCPY_S,
+    W64_HLE_FAST_STRLEN,
+    W64_HLE_FAST_WCSLEN,
+    W64_HLE_FAST_WCSCPY_S,
+    W64_HLE_FAST_YIELD,
 };
 extern uint8_t g_w64_hle_fast[W64_SENT_SLOTS];
 void w64_reset_prof_slot(void);

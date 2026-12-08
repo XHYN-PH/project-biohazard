@@ -1574,6 +1574,12 @@ static const uint8_t kGuidDisplayArrival[16] = {
 };
 static uint64_t re2_vram_budget_bytes(void)
 {
+    const char *env = getenv("W64_VRAM_MB");
+    if (env && *env) {
+        long mb = strtol(env, NULL, 10);
+        if (mb >= 1024 && mb <= 16384)
+            return (uint64_t)mb << 20;
+    }
     long pages = sysconf(_SC_PHYS_PAGES), ps = sysconf(_SC_PAGESIZE);
     uint64_t ram = (pages > 0 && ps > 0) ? (uint64_t)pages * (uint64_t)ps : (8ull << 30);
     /* Keep 8 GB Android devices safely below LMK kill thresholds (3 GiB VRAM budget)

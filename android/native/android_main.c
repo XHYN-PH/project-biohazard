@@ -10,6 +10,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <jni.h>
+#include <malloc.h>
 #include <pthread.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -25,8 +26,11 @@ void hp_wsi_set_hz(uint32_t hz);
 void hp_wsi_pause(int paused, int wait_ms);
 void hp_dxvk_save_pipeline_cache(void) __attribute__((weak));
 void re2LoadCustomVulkanDriver(const char *tempDir);
+void *re2GetVulkanInstanceProcAddr(void);
 const char *re2GetVulkanDriverSummary(void);
 const char *re2GetDetectedGpu(void);
+int hp_dxvk_load_backend(const char *ver, const char *userdir, void *vk_gipa);
+const char *hp_dxvk_backend_name(void);
 void w64_user32_set_screen(int w, int h);
 void w64_user32_set_hz(int hz);
 volatile int g_w64_paused = 0;
@@ -131,6 +135,13 @@ static void attach_surface(void)
 
 #define WM_ACTIVATEAPP 0x001C
 
+static void heap_trim(void)
+{
+#ifdef M_PURGE
+    mallopt(M_PURGE, 0);
+#endif
+}
+
 static bool SDLCALL app_lifecycle_watch(void *userdata, SDL_Event *e)
 {
     (void)userdata;
@@ -144,7 +155,10 @@ static bool SDLCALL app_lifecycle_watch(void *userdata, SDL_Event *e)
         hp_wsi_pause(1, 2000);
         hp_wsi_set_window(NULL);
         if (hp_dxvk_save_pipeline_cache) hp_dxvk_save_pipeline_cache();
-        w64_log("[android] paused (surface detached)");
+        void w64_rumble_set(uint16_t left, uint16_t right);
+        w64_rumble_set(0, 0);
+        heap_trim();
+        w64_log("[android] paused (surface detached, heap purged)");
     } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
         g_w64_paused = 0;
         attach_surface();
@@ -203,6 +217,133 @@ static SDL_Gamepad *g_pad;
 static struct { uint16_t buttons; uint8_t lt, rt; int16_t lx, ly, rx, ry; } g_hw, g_vpad;
 static pthread_mutex_t g_pad_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_sw, g_sh;
+
+/* ---- Rumble (hardware gamepad + Android phone Vibrator) & live sensitivity/FPS ---- */
+static volatile int g_rumble_mode = 3; /* 0=off, 1=gamepad, 2=phone, 3=both */
+static volatile float g_mouse_sens = 1.0f;
+static JavaVM *g_jvm = NULL;
+static jclass g_act_cls = NULL;
+static jmethodID g_rumble_mid = NULL;
+static pthread_mutex_t g_rumble_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint16_t g_last_rl = 0, g_last_rr = 0;
+static uint64_t g_last_rumble_ms = 0, g_last_phone_ms = 0;
+
+static uint64_t mono_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull;
+}
+
+static void phone_rumble_jni(uint16_t left, uint16_t right)
+{
+    JavaVM *jvm = __atomic_load_n(&g_jvm, __ATOMIC_ACQUIRE);
+    jclass cls = __atomic_load_n(&g_act_cls, __ATOMIC_ACQUIRE);
+    jmethodID mid = __atomic_load_n(&g_rumble_mid, __ATOMIC_ACQUIRE);
+    if (!jvm || !cls || !mid) return;
+    JNIEnv *env = NULL;
+    int attached = 0;
+    jint st = (*jvm)->GetEnv(jvm, (void **)&env, JNI_VERSION_1_6);
+    if (st == JNI_EDETACHED) {
+        if ((*jvm)->AttachCurrentThread(jvm, &env, NULL) != JNI_OK || !env) return;
+        attached = 1;
+    } else if (st != JNI_OK || !env) {
+        return;
+    }
+    (*env)->CallStaticVoidMethod(env, cls, mid, (jint)left, (jint)right);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (attached) (*jvm)->DetachCurrentThread(jvm);
+}
+
+void w64_rumble_set(uint16_t left, uint16_t right)
+{
+    int mode = __atomic_load_n(&g_rumble_mode, __ATOMIC_RELAXED);
+    if (mode == 0) { left = 0; right = 0; }
+    uint64_t now = mono_ms();
+    pthread_mutex_lock(&g_rumble_mu);
+    int changed = (left != g_last_rl || right != g_last_rr);
+    int keepalive = ((left || right) && (now - g_last_rumble_ms >= 220));
+    if (!changed && !keepalive) {
+        pthread_mutex_unlock(&g_rumble_mu);
+        return;
+    }
+    g_last_rl = left;
+    g_last_rr = right;
+    g_last_rumble_ms = now;
+    int do_phone = (mode & 2) && (left == 0 && right == 0 ? 1 : (now - g_last_phone_ms >= 40));
+    if (do_phone) g_last_phone_ms = now;
+    pthread_mutex_unlock(&g_rumble_mu);
+
+    if (mode & 1) {
+        pthread_mutex_lock(&g_pad_mu);
+        SDL_Gamepad *pad = g_pad;
+        if (pad) SDL_RumbleGamepad(pad, left, right, (left || right) ? 600 : 0);
+        pthread_mutex_unlock(&g_pad_mu);
+    }
+    if (do_phone) {
+        phone_rumble_jni(left, right);
+    }
+}
+
+JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeBindHost(JNIEnv *env, jclass cls)
+{
+    JavaVM *jvm = NULL;
+    if ((*env)->GetJavaVM(env, &jvm) == JNI_OK && jvm) {
+        jclass gcls = (jclass)(*env)->NewGlobalRef(env, cls);
+        jmethodID mid = gcls ? (*env)->GetStaticMethodID(env, gcls, "onNativeRumble", "(II)V") : NULL;
+        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mid = NULL; }
+        __atomic_store_n(&g_act_cls, gcls, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_rumble_mid, mid, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_jvm, jvm, __ATOMIC_RELEASE);
+    }
+}
+
+JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeSetRumbleMode(JNIEnv *env, jclass cls, jint mode)
+{
+    (void)env; (void)cls;
+    int m = (int)mode;
+    if (m < 0 || m > 3) m = 3;
+    __atomic_store_n(&g_rumble_mode, m, __ATOMIC_RELAXED);
+    if (!(m & 1)) {
+        pthread_mutex_lock(&g_pad_mu);
+        if (g_pad) SDL_RumbleGamepad(g_pad, 0, 0, 0);
+        pthread_mutex_unlock(&g_pad_mu);
+    }
+    if (!(m & 2)) phone_rumble_jni(0, 0);
+}
+
+JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeSetMouseSens(JNIEnv *env, jclass cls, jfloat sens)
+{
+    (void)env; (void)cls;
+    if (sens < 0.2f) sens = 0.2f;
+    if (sens > 4.0f) sens = 4.0f;
+    g_mouse_sens = sens;
+}
+
+JNIEXPORT jint JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeGetFpsTenths(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    static unsigned long s_prev_n = 0;
+    static uint64_t s_prev_ms = 0;
+    static int s_fps10 = 0;
+    unsigned long n = hp_present_count();
+    uint64_t now = mono_ms();
+    if (s_prev_ms == 0) { s_prev_n = n; s_prev_ms = now; return 0; }
+    uint64_t dt = now - s_prev_ms;
+    if (dt >= 400) {
+        unsigned long dn = (n >= s_prev_n) ? (n - s_prev_n) : 0;
+        s_fps10 = (int)((dn * 10000ull + dt / 2) / dt);
+        s_prev_n = n;
+        s_prev_ms = now;
+    }
+    return (jint)s_fps10;
+}
+
+JNIEXPORT jstring JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeGetDxvkName(JNIEnv *env, jclass cls)
+{
+    (void)cls;
+    return (*env)->NewStringUTF(env, hp_dxvk_backend_name());
+}
 
 static void pad_publish(void)
 {
@@ -295,8 +436,9 @@ JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeTap(JNIEnv *env,
 JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeLook(JNIEnv *env, jclass cls, jfloat dx, jfloat dy)
 {
     (void)env; (void)cls;
-    int mx = (int)(dx * (float)(g_sw > 0 ? g_sw : 1280) * 1.2f);
-    int my = (int)(dy * (float)(g_sh > 0 ? g_sh : 720) * 1.2f);
+    float s = g_mouse_sens;
+    int mx = (int)(dx * (float)(g_sw > 0 ? g_sw : 1280) * 1.2f * s);
+    int my = (int)(dy * (float)(g_sh > 0 ? g_sh : 720) * 1.2f * s);
     if (mx || my) w64_user32_raw_mouse(mx, my, 0, 0);
 }
 
@@ -310,8 +452,10 @@ JNIEXPORT void JNICALL Java_ch_plum_re7recomp_Re7Activity_nativeMouseMove(JNIEnv
 {
     (void)env; (void)cls;
     if (relative) {
-        int dx = (int)(x + (x >= 0 ? 0.5f : -0.5f));
-        int dy = (int)(y + (y >= 0 ? 0.5f : -0.5f));
+        float s = g_mouse_sens;
+        float sx = x * s, sy = y * s;
+        int dx = (int)(sx + (sx >= 0 ? 0.5f : -0.5f));
+        int dy = (int)(sy + (sy >= 0 ? 0.5f : -0.5f));
         if (dx || dy) w64_user32_mouse_delta(dx, dy);
     } else {
         int px = (int)(x * (float)(g_sw > 0 ? g_sw : 1280));
@@ -578,22 +722,6 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
         sigaction(SIGFPE, &sa, NULL);
         sigaction(SIGABRT, &sa, NULL);
     }
-    if (!getenv("DXVK_CONFIG_FILE")) {
-        char confp[1200];
-        snprintf(confp, sizeof confp, "%s/dxvk.conf", w64_userdir);
-        FILE *cf = fopen(confp, "w");
-        if (cf) {
-            fprintf(cf,
-                "d3d11.disableMsaa = True\n"
-                "d3d11.relaxedBarriers = %s\n"
-                "d3d11.floatControls = False\n"
-                "dxgi.maxFrameLatency = %d\n",
-                tbdr_safe ? "False" : "True",
-                frame_q);
-            fclose(cf);
-            setenv("DXVK_CONFIG_FILE", confp, 0);
-        }
-    }
     char logp[1200];
     snprintf(logp, sizeof logp, "%s/runtime.log", w64_userdir);
     archive_prev_log(w64_userdir, logp);
@@ -606,6 +734,43 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     /* Load selected Vulkan driver (Auto Adreno-6xx Turnip / System / Custom user .zip/.so) BEFORE DXVK init. */
     const char *vk_tmp = getenv("RE2_VK_TEMP_DIR");
     re2LoadCustomVulkanDriver(vk_tmp ? vk_tmp : w64_userdir);
+
+    /* Dynamically load selected DXVK backend (1.9.2 or 2.6.9-gplall) with automatic fallback. */
+    const char *dxvk_req = getenv("RE2_DXVK_BACKEND");
+    if (hp_dxvk_load_backend(dxvk_req, w64_userdir, re2GetVulkanInstanceProcAddr()) != 0) {
+        w64_log("[android] FATAL: failed to load any DXVK backend");
+        return 1;
+    }
+    int is_dxvk_269 = (strstr(hp_dxvk_backend_name(), "2.6") != NULL);
+    if (is_dxvk_269) {
+        char c269[1200];
+        snprintf(c269, sizeof c269, "%s/dxvk269_cache", w64_userdir);
+        mkdirs(c269);
+        setenv("DXVK_STATE_CACHE_PATH", c269, 1);
+    }
+    if (!getenv("DXVK_CONFIG_FILE")) {
+        char confp[1200];
+        snprintf(confp, sizeof confp, "%s/dxvk.conf", w64_userdir);
+        FILE *cf = fopen(confp, "w");
+        if (cf) {
+            fprintf(cf,
+                "d3d11.disableMsaa = True\n"
+                "d3d11.relaxedBarriers = %s\n"
+                "d3d11.floatControls = False\n"
+                "dxgi.maxFrameLatency = %d\n",
+                tbdr_safe ? "False" : "True",
+                frame_q);
+            if (is_dxvk_269) {
+                fprintf(cf,
+                    "dxvk.enableGraphicsPipelineLibrary = Auto\n"
+                    "dxvk.enableAsync = True\n"
+                    "dxvk.minSwapchainLatency = %d\n",
+                    frame_q);
+            }
+            fclose(cf);
+            setenv("DXVK_CONFIG_FILE", confp, 0);
+        }
+    }
 
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) { w64_log("[android] SDL_Init: %s", SDL_GetError()); return 1; }
@@ -632,8 +797,24 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     setenv("W64_SCREEN", scr, 1);
     seed_re7_config(w64_userdir, g_sw, g_sh, fps_cap, preset);
 
+    {
+        const char *rm = getenv("RE2_RUMBLE_MODE");
+        if (rm && *rm) {
+            int m = atoi(rm);
+            if (m >= 0 && m <= 3) __atomic_store_n(&g_rumble_mode, m, __ATOMIC_RELAXED);
+        }
+        const char *ms = getenv("RE2_MOUSE_SENS");
+        if (ms && *ms) {
+            float s = (float)atof(ms);
+            if (s >= 0.2f && s <= 4.0f) g_mouse_sens = s;
+        }
+    }
+
     /* Self-describing startup diagnostic header (also persisted for 1-Tap Copy Log). */
-    w64_log("[diag] GPU: %s", re2GetDetectedGpu());
+    w64_log("[diag] GPU: %s | DXVK: %s | VRAM: %s | Rumble: %d",
+            re2GetDetectedGpu(), hp_dxvk_backend_name(),
+            getenv("W64_VRAM_MB") && *getenv("W64_VRAM_MB") ? getenv("W64_VRAM_MB") : "auto",
+            __atomic_load_n(&g_rumble_mode, __ATOMIC_RELAXED));
     w64_log("[diag] %s", re2GetVulkanDriverSummary());
     w64_log("[diag] Render: %dx%d | Preset: %s | FPS cap: %d | FrameQ: %d | TbdrSafe: %s | CPU: %s | Shaders: %s | Interlaced: %s | Telemetry: %s | GpuProf: %s | HUD: %s | Turbo: %s | JIT: re2jit-v4",
             g_sw, g_sh, preset, fps_cap, frame_q, tbdr_safe ? "on" : "off",
@@ -681,8 +862,10 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
                 break;
             case SDL_EVENT_MOUSE_MOTION:
                 if (e.motion.which != SDL_TOUCH_MOUSEID) {
-                    int dx = (int)(e.motion.xrel + (e.motion.xrel >= 0 ? 0.5f : -0.5f));
-                    int dy = (int)(e.motion.yrel + (e.motion.yrel >= 0 ? 0.5f : -0.5f));
+                    float s = g_mouse_sens;
+                    float sx = e.motion.xrel * s, sy = e.motion.yrel * s;
+                    int dx = (int)(sx + (sx >= 0 ? 0.5f : -0.5f));
+                    int dy = (int)(sy + (sy >= 0 ? 0.5f : -0.5f));
                     if (dx || dy) w64_user32_mouse_delta(dx, dy);
                 }
                 break;
@@ -718,6 +901,15 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
             }
         } while (SDL_PollEvent(&e));
         if (pad_dirty) pad_publish();
+        {
+            static uint64_t s_last_trim_ms = 0;
+            uint64_t now = mono_ms();
+            if (s_last_trim_ms == 0) s_last_trim_ms = now;
+            else if (now - s_last_trim_ms >= 300000ull) {
+                s_last_trim_ms = now;
+                heap_trim();
+            }
+        }
     }
     return 0;
 }

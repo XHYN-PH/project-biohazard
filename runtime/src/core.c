@@ -247,6 +247,14 @@ static uint8_t classify_hle_fast(const char *name)
         if (!strcmp(name, "sinf"))  return W64_HLE_FAST_SINF;
         if (!strcmp(name, "sqrt"))  return W64_HLE_FAST_SQRT;
         if (!strcmp(name, "sin"))   return W64_HLE_FAST_SIN;
+        if (!strcmp(name, "strcat_s")) return W64_HLE_FAST_STRCAT_S;
+        if (!strcmp(name, "strcpy_s")) return W64_HLE_FAST_STRCPY_S;
+        if (!strcmp(name, "strncpy_s")) return W64_HLE_FAST_STRNCPY_S;
+        if (!strcmp(name, "strlen")) return W64_HLE_FAST_STRLEN;
+        break;
+    case 'w':
+        if (!strcmp(name, "wcslen")) return W64_HLE_FAST_WCSLEN;
+        if (!strcmp(name, "wcscpy_s")) return W64_HLE_FAST_WCSCPY_S;
         break;
     case 'p':
         if (!strcmp(name, "powf")) return W64_HLE_FAST_POWF;
@@ -299,6 +307,9 @@ static uint8_t classify_hle_fast(const char *name)
     case 'R':
         if (!strcmp(name, "ReleaseSRWLockShared"))    return W64_HLE_FAST_REL_SRW_S;
         if (!strcmp(name, "ReleaseSRWLockExclusive")) return W64_HLE_FAST_REL_SRW_X;
+        break;
+    case 'S':
+        if (!strcmp(name, "SwitchToThread")) return W64_HLE_FAST_YIELD;
         break;
     case 'T':
         if (!strcmp(name, "TlsGetValue")) return W64_HLE_FAST_TLS_GET;
@@ -744,7 +755,7 @@ int w64_load(const char *gamedir)
         uint8_t *pp = calloc(1, 0x800);      /* RTL_USER_PROCESS_PARAMETERS */
         uint32_t ml = 0x800;
         memcpy(pp, &ml, 4); memcpy(pp + 4, &ml, 4);
-        static uint16_t img[] = u"C:\\Game\\re7.exe", cmd[] = u"\"C:\\Game\\re7.exe\"", cwd[] = u"C:\\Game\\";
+        static uint16_t img[] = u"C:\\Game\\re2.exe", cmd[] = u"\"C:\\Game\\re2.exe\"", cwd[] = u"C:\\Game\\";
         uint16_t l;
         uint64_t q;
         l = (uint16_t)(sizeof img - 2); memcpy(pp + 0x60, &l, 2); l += 2; memcpy(pp + 0x62, &l, 2); q = (uint64_t)(uintptr_t)img; memcpy(pp + 0x68, &q, 8);

@@ -1,9 +1,14 @@
 package ch.plum.re7recomp;
 
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.InputDevice;
@@ -26,6 +31,45 @@ import java.io.InputStream;
 public class Re7Activity extends SDLActivity {
     private PadView padView;
     private String touchMode = "auto";
+    private static volatile Vibrator sVibrator;
+
+    @SuppressWarnings("deprecation")
+    private void initVibrator() {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) sVibrator = vm.getDefaultVibrator();
+            }
+            if (sVibrator == null) {
+                sVibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (sVibrator != null && !sVibrator.hasVibrator()) sVibrator = null;
+        } catch (Throwable ignored) {
+            sVibrator = null;
+        }
+    }
+
+    /** Called from native XInputSetState() thread when Phone rumble is enabled. */
+    @SuppressWarnings("deprecation")
+    public static void onNativeRumble(int left, int right) {
+        Vibrator v = sVibrator;
+        if (v == null) return;
+        try {
+            int l = Math.max(0, Math.min(65535, left));
+            int r = Math.max(0, Math.min(65535, right));
+            int strength = Math.max(Math.max(l, r), (l * 3 + r * 2) / 5);
+            if (strength < 1500) {
+                v.cancel();
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 26) {
+                int amp = Math.max(24, Math.min(255, (strength * 255) / 65535));
+                v.vibrate(VibrationEffect.createOneShot(180, amp));
+            } else {
+                v.vibrate(180);
+            }
+        } catch (Throwable ignored) { }
+    }
 
     @Override protected String[] getLibraries() {
         return new String[] { "SDL3", "main" };
@@ -93,10 +137,17 @@ public class Re7Activity extends SDLActivity {
     static native void nativeMouseButton(int btn, boolean down);
     static native void nativeMouseWheel(int wheel);
     static native boolean nativeCursorShown();
+    static native void nativeBindHost();
+    static native void nativeSetRumbleMode(int mode);
+    static native void nativeSetMouseSens(float sens);
+    static native int nativeGetFpsTenths();
+    static native String nativeGetDxvkName();
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (mSurface == null) return;
+        initVibrator();
+        try { nativeBindHost(); } catch (Throwable ignored) { }
         android.content.Intent in = getIntent();
         SharedPreferences prefs = getSharedPreferences(Launcher.PREFS, MODE_PRIVATE);
         touchMode = (in != null && in.hasExtra("touch_mode")) ? in.getStringExtra("touch_mode") : prefs.getString(Launcher.PREF_TOUCH, "auto");
@@ -129,6 +180,10 @@ public class Re7Activity extends SDLActivity {
         boolean gpuProf = (in != null && in.hasExtra("gpu_prof")) ? in.getBooleanExtra("gpu_prof", false) : prefs.getBoolean(Launcher.PREF_GPU_PROF, false);
         int frameQueue = (in != null && in.hasExtra("frame_queue")) ? in.getIntExtra("frame_queue", 1) : prefs.getInt(Launcher.PREF_FRAME_QUEUE, 1);
         boolean tbdrSafe = (in != null && in.hasExtra("tbdr_safe")) ? in.getBooleanExtra("tbdr_safe", true) : prefs.getBoolean(Launcher.PREF_TBDR_SAFE, true);
+        String dxvkVer = (in != null && in.hasExtra("dxvk_ver")) ? in.getStringExtra("dxvk_ver") : prefs.getString(Launcher.PREF_DXVK_VER, "1.9.2");
+        String vramMb = (in != null && in.hasExtra("vram_mb")) ? in.getStringExtra("vram_mb") : prefs.getString(Launcher.PREF_VRAM_MB, "auto");
+        int rumbleMode = (in != null && in.hasExtra("rumble_mode")) ? in.getIntExtra("rumble_mode", 3) : prefs.getInt(Launcher.PREF_RUMBLE, 3);
+        float mouseSens = (in != null && in.hasExtra("mouse_sens")) ? in.getFloatExtra("mouse_sens", 1.0f) : prefs.getFloat(Launcher.PREF_MOUSE_SENS, 1.0f);
 
         nativeSetenv("W64_GFX_PRESET", preset);
         nativeSetenv("W64_FPS_CAP", String.valueOf(fpsCap));
@@ -139,6 +194,15 @@ public class Re7Activity extends SDLActivity {
         nativeSetenv("HP_GPU_PROF", gpuProf ? "1" : "0");
         nativeSetenv("HP_MAX_FRAME_LATENCY", String.valueOf(frameQueue));
         nativeSetenv("HP_TBDR_SAFE", tbdrSafe ? "1" : "0");
+        nativeSetenv("RE2_DXVK_BACKEND", dxvkVer != null ? dxvkVer : "1.9.2");
+        if (vramMb != null && !vramMb.isEmpty() && !"auto".equals(vramMb)) nativeSetenv("W64_VRAM_MB", vramMb);
+        else nativeSetenv("W64_VRAM_MB", "");
+        nativeSetenv("RE2_RUMBLE_MODE", String.valueOf(rumbleMode));
+        nativeSetenv("RE2_MOUSE_SENS", String.format(java.util.Locale.US, "%.2f", mouseSens));
+        try {
+            nativeSetRumbleMode(rumbleMode);
+            nativeSetMouseSens(mouseSens);
+        } catch (Throwable ignored) { }
         if ("on".equals(interlacedMode)) nativeSetenv("HP_RE2_INTERLACED", "1");
         else if ("off".equals(interlacedMode)) nativeSetenv("HP_RE2_INTERLACED", "0");
         else nativeSetenv("HP_RE2_INTERLACED", "");
@@ -294,7 +358,16 @@ public class Re7Activity extends SDLActivity {
         return super.dispatchGenericMotionEvent(event);
     }
 
+    @Override protected void onPause() {
+        Vibrator v = sVibrator;
+        if (v != null) { try { v.cancel(); } catch (Throwable ignored) { } }
+        super.onPause();
+    }
+
     @Override protected void onDestroy() {
+        Vibrator v = sVibrator;
+        if (v != null) { try { v.cancel(); } catch (Throwable ignored) { } }
+        sVibrator = null;
         super.onDestroy();
         /* Clean native process teardown so relaunch never hits SDL single-window state */
         Process.killProcess(Process.myPid());

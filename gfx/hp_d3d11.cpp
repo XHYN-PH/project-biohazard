@@ -16,10 +16,75 @@
 #include <d3d11_4.h>
 #include <dxgi1_6.h>
 #include <atomic>
+#include <cstdarg>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
+#include "hp_dxvk_api.h"
 
+#ifdef HP_DXVK_PLUGIN
+static hp_host_api_t g_host;
+extern "C" {
+char w64_userdir[1024];
+void dxvkAndroidSetInstanceProcAddr(void* entry);
+void hp_dxvk_save_pipeline_cache(void) __attribute__((weak));
+void* hp_wsi_set_window(void* window);
+int hp_wsi_has_window(void);
+void hp_wsi_set_screen(uint32_t w, uint32_t h);
+void hp_wsi_set_hz(uint32_t hz);
+void hp_wsi_pause(int paused, int wait_ms);
+void* hp_wsi_host_open(uint32_t w, uint32_t h);
+void* hp_wsi_window_handle(void);
+void hp_wsi_present_begin(void);
+void hp_wsi_present_end(void);
+
+void w64_log(const char* fmt, ...) {
+    if (!g_host.log_line) return;
+    char buf[1536];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    g_host.log_line(buf);
+}
+void hp_dxvk_log(int level, const char* line) {
+    if (g_host.dxvk_log) g_host.dxvk_log(level, line);
+}
+void* hp_dxvk_sem_create(uint32_t initial, uint32_t max) {
+    return g_host.sem_create ? g_host.sem_create(initial, max) : nullptr;
+}
+void hp_dxvk_sem_release(void* h) {
+    if (g_host.sem_release) g_host.sem_release(h);
+}
+void hp_dxvk_event_set(void* h) {
+    if (g_host.sem_release) g_host.sem_release(h);
+}
+void hp_dxvk_handle_close(void* h) {
+    if (g_host.handle_close) g_host.handle_close(h);
+}
+void w64_sem_release(uint64_t h) {
+    if (g_host.sem_release) g_host.sem_release(reinterpret_cast<void*>(uintptr_t(h)));
+}
+int w64_user32_mode(int i, int* w, int* h) {
+    return g_host.user32_mode ? g_host.user32_mode(i, w, h) : 0;
+}
+uint64_t w64_qpc(void) {
+    return g_host.qpc ? g_host.qpc() : 0;
+}
+int hp_rp_mode(void) {
+    static int m = -1;
+    if (m < 0) {
+        const char* e = std::getenv("HP_RP_MODE");
+        m = (e && *e) ? std::atoi(e) : 0;
+        w64_log("[d3d11] render-target change: %s", m == 2 ? "flush" : m == 1 ? "barrier" : "DXVK default");
+    }
+    return m;
+}
+const char* hp_userdir(void) {
+    return w64_userdir;
+}
+}
+#else
 extern "C" {
 extern char w64_userdir[1024];
 void w64_log(const char* fmt, ...);
@@ -29,6 +94,7 @@ void hp_wsi_present_begin(void);
 void hp_wsi_present_end(void);
 void w64_sem_release(uint64_t h);
 }
+#endif
 
 extern "C" HRESULT WINAPI D3D11CreateDevice(IDXGIAdapter*, D3D_DRIVER_TYPE, HMODULE, UINT,
     const D3D_FEATURE_LEVEL*, UINT, UINT, ID3D11Device**, D3D_FEATURE_LEVEL*, ID3D11DeviceContext**);
@@ -681,7 +747,28 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
     else
         hr = reinterpret_cast<HRESULT (*)(void*, UINT, UINT)>(fn)(self, sync, flags);
     hp_wsi_present_end();
-    if (!(flags & DXGI_PRESENT_TEST)) pace_frame_if_capped();
+    if (!(flags & DXGI_PRESENT_TEST)) {
+#ifdef HP_DXVK_PLUGIN
+        if (g_host.adpf_report_frame) {
+            static uint64_t s_prev_adpf_ns = 0;
+            uint64_t now_ns = mono_ns();
+            if (s_prev_adpf_ns) {
+                int64_t act_ns = (int64_t)(now_ns - s_prev_adpf_ns);
+                if (act_ns > 1000000LL && act_ns < 250000000LL) {
+                    static int64_t s_tgt_ns = -1;
+                    if (s_tgt_ns < 0) {
+                        const char* e = getenv("W64_FPS_CAP");
+                        int c = (e && *e) ? atoi(e) : 60;
+                        s_tgt_ns = (c == 30) ? 33333333LL : (c == 48) ? 20833333LL : 16666667LL;
+                    }
+                    g_host.adpf_report_frame(act_ns, s_tgt_ns);
+                }
+            }
+            s_prev_adpf_ns = now_ns;
+        }
+#endif
+        pace_frame_if_capped();
+    }
     uint64_t pt1 = st ? mono_us() : 0;
     static unsigned long n, bad;
     n++;
@@ -740,3 +827,44 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
     }
     return hr;
 }
+
+#ifdef HP_DXVK_PLUGIN
+static void hp_plugin_bind_host(const hp_host_api_t* host) {
+    if (!host) return;
+    g_host = *host;
+    if (host->userdir) {
+        std::snprintf(w64_userdir, sizeof w64_userdir, "%s", host->userdir);
+    }
+    if (host->vk_gipa) {
+        dxvkAndroidSetInstanceProcAddr(host->vk_gipa);
+    }
+}
+static void hp_plugin_save_pipeline_cache(void) {
+    if (hp_dxvk_save_pipeline_cache) hp_dxvk_save_pipeline_cache();
+}
+static const hp_dxvk_backend_t g_hp_backend = {
+#ifdef HP_DXVK_VER_269
+    "2.6.9-gplall",
+#else
+    "1.9.2",
+#endif
+    hp_plugin_bind_host,
+    hp_wsi_set_window,
+    hp_wsi_has_window,
+    hp_wsi_set_screen,
+    hp_wsi_set_hz,
+    hp_wsi_pause,
+    hp_plugin_save_pipeline_cache,
+    hp_present_count,
+    hp_native_classify,
+    hp_native_desc_call,
+    hp_native_trace,
+    hp_native_present,
+    hp_d3d11_create_device,
+    hp_dxgi_create_factory,
+    reinterpret_cast<void*>(&hp_native_present),
+};
+extern "C" __attribute__((visibility("default"))) const hp_dxvk_backend_t* hp_dxvk_get_backend(void) {
+    return &g_hp_backend;
+}
+#endif

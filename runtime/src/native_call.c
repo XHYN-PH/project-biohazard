@@ -17,7 +17,168 @@
 #include <dlfcn.h>
 #include <link.h>
 #include <pthread.h>
+#ifdef __ANDROID__
+#include <sys/syscall.h>
+#include <unistd.h>
+#include "../../gfx/hp_dxvk_api.h"
+#endif
 
+#ifdef __ANDROID__
+static const hp_dxvk_backend_t *g_dxvk = NULL;
+static void *g_dxvk_dl = NULL;
+static uint64_t g_dxvk_code_lo, g_dxvk_code_hi, g_dxvk_img_lo, g_dxvk_img_hi;
+
+int w64_user32_mode(int i, int *w, int *h);
+uint64_t w64_qpc(void);
+void *hp_dxvk_sem_create(uint32_t initial, uint32_t max);
+void hp_dxvk_sem_release(void *h);
+void hp_dxvk_handle_close(void *h);
+void hp_dxvk_log(int level, const char *line);
+
+static void host_log_line(const char *line)
+{
+    if (line) w64_log("%s", line);
+}
+
+/* ---- Android ADPF (APerformanceHintManager, API 31+) via libandroid.so ---- */
+typedef void APerformanceHintManager;
+typedef void APerformanceHintSession;
+typedef APerformanceHintManager *(*pfn_adpf_get_mgr)(void);
+typedef APerformanceHintSession *(*pfn_adpf_create)(APerformanceHintManager *, const int32_t *, size_t, int64_t);
+typedef int (*pfn_adpf_update)(APerformanceHintSession *, int64_t);
+typedef int (*pfn_adpf_report)(APerformanceHintSession *, int64_t);
+
+static int g_adpf_init = 0;
+static APerformanceHintSession *g_adpf_sess = NULL;
+static pfn_adpf_update g_adpf_update = NULL;
+static pfn_adpf_report g_adpf_report = NULL;
+static int64_t g_adpf_target_ns = 0;
+
+static void host_adpf_report_frame(int64_t actual_ns, int64_t target_ns)
+{
+    if (actual_ns <= 0 || target_ns <= 0) return;
+    if (__builtin_expect(!g_adpf_init, 0)) {
+        g_adpf_init = 1;
+        const char *en = getenv("RE2_ADPF");
+        if (en && *en && atoi(en) == 0) {
+            w64_log("[adpf] disabled via RE2_ADPF=0");
+            return;
+        }
+        void *lib = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+        pfn_adpf_get_mgr get_mgr = lib ? (pfn_adpf_get_mgr)dlsym(lib, "APerformanceHint_getManager") : NULL;
+        pfn_adpf_create create_s = lib ? (pfn_adpf_create)dlsym(lib, "APerformanceHint_createSession") : NULL;
+        g_adpf_update = lib ? (pfn_adpf_update)dlsym(lib, "APerformanceHint_updateTargetWorkDuration") : NULL;
+        g_adpf_report = lib ? (pfn_adpf_report)dlsym(lib, "APerformanceHint_reportActualWorkDuration") : NULL;
+        APerformanceHintManager *mgr = get_mgr ? get_mgr() : NULL;
+        if (mgr && create_s && g_adpf_report) {
+            int32_t tid = (int32_t)syscall(SYS_gettid);
+            g_adpf_sess = create_s(mgr, &tid, 1, target_ns);
+            if (g_adpf_sess) {
+                g_adpf_target_ns = target_ns;
+                w64_log("[adpf] session active (tid=%d, target=%.2f ms)", tid, target_ns / 1e6);
+            } else {
+                w64_log("[adpf] createSession returned NULL (device/ROM unsupported)");
+            }
+        } else {
+            w64_log("[adpf] unavailable on this Android API/device");
+        }
+    }
+    if (!g_adpf_sess) return;
+    if (__builtin_expect(target_ns != g_adpf_target_ns && g_adpf_update, 0)) {
+        g_adpf_update(g_adpf_sess, target_ns);
+        g_adpf_target_ns = target_ns;
+    }
+    /* Clamp extreme spikes (e.g., pause/resume) to avoid misleading scheduler boosts. */
+    if (actual_ns > 150000000LL) actual_ns = 150000000LL;
+    g_adpf_report(g_adpf_sess, actual_ns);
+}
+
+static int phdr_dxvk_cb(struct dl_phdr_info *info, size_t size, void *data)
+{
+    (void)size;
+    uint64_t me = (uint64_t)(uintptr_t)data;
+    uint64_t lo = ~0ull, hi = 0, clo = ~0ull, chi = 0;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *p = &info->dlpi_phdr[i];
+        if (p->p_type != PT_LOAD) continue;
+        uint64_t a = info->dlpi_addr + p->p_vaddr, b = a + p->p_memsz;
+        if (a < lo) lo = a;
+        if (b > hi) hi = b;
+        if (p->p_flags & PF_X) { if (a < clo) clo = a; if (b > chi) chi = b; }
+    }
+    if (me >= clo && me < chi) {
+        g_dxvk_img_lo = lo; g_dxvk_img_hi = hi;
+        g_dxvk_code_lo = clo; g_dxvk_code_hi = chi;
+        return 1;
+    }
+    return 0;
+}
+
+int hp_dxvk_load_backend(const char *ver, const char *userdir, void *vk_gipa)
+{
+    if (g_dxvk) return 0;
+    int want_269 = (ver && (ver[0] == '2' || strstr(ver, "gpl") || strstr(ver, "269")));
+    const char *first = want_269 ? "libhp_dxvk_269.so" : "libhp_dxvk_192.so";
+    const char *fallback = want_269 ? "libhp_dxvk_192.so" : NULL;
+
+    g_dxvk_dl = dlopen(first, RTLD_NOW | RTLD_LOCAL);
+    if (!g_dxvk_dl) {
+        w64_log("[dxvk-loader] failed to load %s: %s", first, dlerror());
+        if (fallback) {
+            w64_log("[dxvk-loader] falling back to %s", fallback);
+            g_dxvk_dl = dlopen(fallback, RTLD_NOW | RTLD_LOCAL);
+        }
+    }
+    if (!g_dxvk_dl) {
+        w64_log("[dxvk-loader] FATAL: no DXVK backend available (%s)", dlerror());
+        return -1;
+    }
+    hp_dxvk_get_backend_fn get_fn = (hp_dxvk_get_backend_fn)dlsym(g_dxvk_dl, "hp_dxvk_get_backend");
+    if (!get_fn || !(g_dxvk = get_fn())) {
+        w64_log("[dxvk-loader] FATAL: hp_dxvk_get_backend missing");
+        return -1;
+    }
+    hp_host_api_t host;
+    memset(&host, 0, sizeof host);
+    host.userdir = userdir;
+    host.log_line = host_log_line;
+    host.dxvk_log = hp_dxvk_log;
+    host.sem_create = hp_dxvk_sem_create;
+    host.sem_release = hp_dxvk_sem_release;
+    host.handle_close = hp_dxvk_handle_close;
+    host.user32_mode = w64_user32_mode;
+    host.qpc = w64_qpc;
+    host.adpf_report_frame = host_adpf_report_frame;
+    host.vk_gipa = vk_gipa;
+    g_dxvk->bind_host(&host);
+    if (g_dxvk->code_anchor) dl_iterate_phdr(phdr_dxvk_cb, g_dxvk->code_anchor);
+    w64_log("[dxvk-loader] loaded DXVK backend: %s (code=%#llx..%#llx)",
+            g_dxvk->name ? g_dxvk->name : "?",
+            (unsigned long long)g_dxvk_code_lo, (unsigned long long)g_dxvk_code_hi);
+    return 0;
+}
+
+const char *hp_dxvk_backend_name(void) { return (g_dxvk && g_dxvk->name) ? g_dxvk->name : "unloaded"; }
+void *hp_wsi_set_window(void *anw) { return g_dxvk ? g_dxvk->wsi_set_window(anw) : NULL; }
+int hp_wsi_has_window(void) { return g_dxvk ? g_dxvk->wsi_has_window() : 0; }
+void hp_wsi_set_screen(uint32_t w, uint32_t h) { if (g_dxvk) g_dxvk->wsi_set_screen(w, h); }
+void hp_wsi_set_hz(uint32_t hz) { if (g_dxvk) g_dxvk->wsi_set_hz(hz); }
+void hp_wsi_pause(int paused, int wait_ms) { if (g_dxvk) g_dxvk->wsi_pause(paused, wait_ms); }
+void hp_dxvk_save_pipeline_cache(void) { if (g_dxvk && g_dxvk->save_pipeline_cache) g_dxvk->save_pipeline_cache(); }
+unsigned long hp_present_count(void) { return g_dxvk ? g_dxvk->present_count() : 0; }
+
+static int hp_native_classify(void *self, uint64_t fn) { return g_dxvk ? g_dxvk->native_classify(self, fn) : 1; }
+static int32_t hp_native_desc_call(int kind, void *self, uint64_t fn, void *out) { return g_dxvk ? g_dxvk->native_desc_call(kind, self, fn, out) : -1; }
+static uint64_t hp_native_trace(int kind, uint64_t fn, const uint64_t *a) { return g_dxvk ? g_dxvk->native_trace(kind, fn, a) : 0; }
+static int32_t hp_native_present(int kind, void *self, uint64_t fn, uint32_t sync, uint32_t flags, const void *params) { return g_dxvk ? g_dxvk->native_present(kind, self, fn, sync, flags, params) : -1; }
+static int32_t hp_d3d11_create_device(void *adapter, uint32_t driver, uint32_t flags, const void *levels, uint32_t nlevels,
+                                      uint32_t sdk, void **device, void *level, void **context) {
+    return g_dxvk ? g_dxvk->d3d11_create_device(adapter, driver, flags, levels, nlevels, sdk, device, level, context) : -1;
+}
+static int32_t hp_dxgi_create_factory(uint32_t flags, const void *riid, void **out) {
+    return g_dxvk ? g_dxvk->dxgi_create_factory(flags, riid, out) : -1;
+}
+#else
 int hp_native_classify(void *self, uint64_t fn);                       /* gfx/hp_d3d11.cpp */
 int32_t hp_native_desc_call(int kind, void *self, uint64_t fn, void *out);
 uint64_t hp_native_trace(int kind, uint64_t fn, const uint64_t *a);
@@ -25,6 +186,7 @@ int32_t hp_native_present(int kind, void *self, uint64_t fn, uint32_t sync, uint
 int32_t hp_d3d11_create_device(void *adapter, uint32_t driver, uint32_t flags, const void *levels, uint32_t nlevels,
                                uint32_t sdk, void **device, void *level, void **context);
 int32_t hp_dxgi_create_factory(uint32_t flags, const void *riid, void **out);
+#endif
 
 enum { NK_UNKNOWN = 0, NK_GENERIC, NK_CLEAR_DSV, NK_SET_MINLOD, NK_GET_MINLOD, NK_PRESENT, NK_PRESENT1, NK_CREATE_SC, NK_CREATE_SC_HWND, NK_RESIZE_BUFFERS, NK_REG4, NK_REG8, NK_DESC_FIRST = 16 };
 
@@ -54,10 +216,22 @@ static void range_init(void)
 int w64_native_code(uint64_t va)
 {
     if (!g_code_hi) range_init();
-    /* lifted guest code never shares addresses with the host image */
-    return va >= g_code_lo && va < g_code_hi;
+    /* lifted guest code never shares addresses with the host image or loaded DXVK plugin */
+    if (va >= g_code_lo && va < g_code_hi) return 1;
+#ifdef __ANDROID__
+    if (g_dxvk_code_hi && va >= g_dxvk_code_lo && va < g_dxvk_code_hi) return 1;
+#endif
+    return 0;
 }
-int w64_native_image(uint64_t va) { if (!g_code_hi) range_init(); return va >= g_img_lo && va < g_img_hi; }
+int w64_native_image(uint64_t va)
+{
+    if (!g_code_hi) range_init();
+    if (va >= g_img_lo && va < g_img_hi) return 1;
+#ifdef __ANDROID__
+    if (g_dxvk_img_hi && va >= g_dxvk_img_lo && va < g_dxvk_img_hi) return 1;
+#endif
+    return 0;
+}
 
 /* ---- method address -> kind, filled on first call ---- */
 #define KBITS 14
@@ -120,7 +294,12 @@ typedef uint64_t (*ncall_t)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, ui
  * avoiding 768-byte SeCpu<->CPU + XMM copy on thousands of per-frame D3D11 calls. */
 int w64_native_call_fast_r(uint64_t *r, uint8_t (*xmm)[16], uint64_t fn)
 {
-    if (__builtin_expect(!g_code_hi || fn < g_code_lo || fn >= g_code_hi, 0))
+    int in_host = (g_code_hi && fn >= g_code_lo && fn < g_code_hi);
+#ifdef __ANDROID__
+    if (!in_host && g_dxvk_code_hi && fn >= g_dxvk_code_lo && fn < g_dxvk_code_hi)
+        in_host = 1;
+#endif
+    if (__builtin_expect(!in_host, 0))
         return 0;
     uint32_t ci = (uint32_t)((fn >> 4) ^ (fn >> 11)) & (KFAST_N - 1);
     uint64_t ent = __atomic_load_n(&g_kfast[ci], __ATOMIC_RELAXED);

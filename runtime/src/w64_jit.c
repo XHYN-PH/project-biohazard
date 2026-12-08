@@ -9,6 +9,7 @@
 #include "w64.h"
 #include "eh64.h"
 #include <math.h>
+#include <sched.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -372,6 +373,76 @@ static inline int se_hle_fast(SeCpu *sc, uint64_t target)
         }
         break;
     }
+    case W64_HLE_FAST_STRCAT_S: {
+        char *dst = (char *)(uintptr_t)sc->r[1];
+        size_t cap = (size_t)sc->r[2];
+        const char *src = (const char *)(uintptr_t)sc->r[8];
+        if (!dst || !cap || !src) { sc->r[0] = 22; break; }
+        size_t dl = strlen(dst), sl = strlen(src);
+        if (dl + sl >= cap) { dst[0] = 0; sc->r[0] = 34; break; }
+        memcpy(dst + dl, src, sl + 1);
+        sc->r[0] = 0;
+        break;
+    }
+    case W64_HLE_FAST_STRCPY_S: {
+        char *dst = (char *)(uintptr_t)sc->r[1];
+        size_t cap = (size_t)sc->r[2];
+        const char *src = (const char *)(uintptr_t)sc->r[8];
+        if (!dst || !cap || !src) { sc->r[0] = 22; break; }
+        size_t sl = strlen(src);
+        if (sl >= cap) { dst[0] = 0; sc->r[0] = 34; break; }
+        memcpy(dst, src, sl + 1);
+        sc->r[0] = 0;
+        break;
+    }
+    case W64_HLE_FAST_STRNCPY_S: {
+        char *dst = (char *)(uintptr_t)sc->r[1];
+        size_t cap = (size_t)sc->r[2];
+        const char *src = (const char *)(uintptr_t)sc->r[8];
+        size_t cnt = (size_t)sc->r[9];
+        if (!dst || !cap || (!src && cnt)) { sc->r[0] = 22; break; }
+        if (!cnt) { dst[0] = 0; sc->r[0] = 0; break; }
+        if (cnt == (size_t)-1) {
+            size_t sl = strlen(src);
+            size_t n = sl < cap - 1 ? sl : cap - 1;
+            memcpy(dst, src, n); dst[n] = 0;
+            sc->r[0] = (sl >= cap) ? 80 /* STRUNCATE */ : 0;
+        } else {
+            size_t sl = strnlen(src, cnt);
+            if (sl >= cap) { dst[0] = 0; sc->r[0] = 34; break; }
+            memcpy(dst, src, sl); dst[sl] = 0;
+            sc->r[0] = 0;
+        }
+        break;
+    }
+    case W64_HLE_FAST_STRLEN: {
+        const char *s = (const char *)(uintptr_t)sc->r[1];
+        sc->r[0] = s ? (uint64_t)strlen(s) : 0;
+        break;
+    }
+    case W64_HLE_FAST_WCSLEN: {
+        const uint16_t *s = (const uint16_t *)(uintptr_t)sc->r[1];
+        size_t n = 0;
+        if (s) while (s[n]) n++;
+        sc->r[0] = (uint64_t)n;
+        break;
+    }
+    case W64_HLE_FAST_WCSCPY_S: {
+        uint16_t *dst = (uint16_t *)(uintptr_t)sc->r[1];
+        size_t cap = (size_t)sc->r[2];
+        const uint16_t *src = (const uint16_t *)(uintptr_t)sc->r[8];
+        if (!dst || !cap || !src) { sc->r[0] = 22; break; }
+        size_t n = 0;
+        while (n < cap && src[n]) n++;
+        if (n >= cap) { dst[0] = 0; sc->r[0] = 34; break; }
+        memcpy(dst, src, (n + 1) * 2);
+        sc->r[0] = 0;
+        break;
+    }
+    case W64_HLE_FAST_YIELD:
+        sched_yield();
+        sc->r[0] = 1;
+        break;
     default: return 0;
     }
     sc->r[4] += 8;

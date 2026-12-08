@@ -53,12 +53,19 @@ public class Launcher extends Activity {
     static final String PREF_GPU_PROF = "gpu_prof";
     static final String PREF_FRAME_QUEUE = "frame_queue";     // 1 | 2 | 3
     static final String PREF_TBDR_SAFE = "tbdr_safe";         // true | false
+    static final String PREF_DXVK_VER = "dxvk_ver";           // 1.9.2 | 2.6.9
+    static final String PREF_VRAM_MB = "vram_mb";             // auto | 2048 | 3072 | 4096 | 6144
+    static final String PREF_RUMBLE = "rumble_mode";          // 3=both | 1=gamepad | 2=phone | 0=off
+    static final String PREF_MOUSE_SENS = "mouse_sens";       // float 0.5..2.0
+    static final String PREF_TOUCH_OPACITY = "touch_opacity"; // float 0.3..1.0
+    static final String PREF_TOUCH_SCALE = "touch_scale";     // float 0.8..1.3
 
     private TextView status, helpView;
     private ProgressBar bar;
     private Button play, importBtn, packBtn, cancelBtn;
     private Button presetBtn, resBtn, fpsBtn, touchBtn, drvBtn, importDrvBtn, removeDrvBtn, clearJitBtn, copyLogBtn, exportLogBtn;
     private Button hudBtn, turboBtn, perfLogBtn, cpuBtn, shaderBtn, aspectBtn, interlacedBtn, gpuProfBtn, frameQueueBtn, tbdrSafeBtn;
+    private Button dxvkBtn, vramBtn, rumbleBtn;
     private android.os.ParcelFileDescriptor packFd;
     private GameImporter importer;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -270,6 +277,24 @@ public class Launcher extends Activity {
 
         boolean tbdrSafe = p.getBoolean(PREF_TBDR_SAFE, true);
         tbdrSafeBtn.setText(getString(R.string.setting_tbdr_safe, getString(tbdrSafe ? R.string.opt_on : R.string.opt_off)));
+
+        String dxvkVer = p.getString(PREF_DXVK_VER, "1.9.2");
+        dxvkBtn.setText(getString(R.string.setting_dxvk, getString("2.6.9".equals(dxvkVer) ? R.string.dxvk_269 : R.string.dxvk_192)));
+
+        String vram = p.getString(PREF_VRAM_MB, "auto");
+        int vStr = R.string.vram_auto;
+        if ("2048".equals(vram)) vStr = R.string.vram_2g;
+        else if ("3072".equals(vram)) vStr = R.string.vram_3g;
+        else if ("4096".equals(vram)) vStr = R.string.vram_4g;
+        else if ("6144".equals(vram)) vStr = R.string.vram_6g;
+        vramBtn.setText(getString(R.string.setting_vram, getString(vStr)));
+
+        int rumble = p.getInt(PREF_RUMBLE, 3);
+        int rStr = R.string.rumble_both;
+        if (rumble == 1) rStr = R.string.rumble_pad;
+        else if (rumble == 2) rStr = R.string.rumble_phone;
+        else if (rumble == 0) rStr = R.string.rumble_off;
+        rumbleBtn.setText(getString(R.string.setting_rumble, getString(rStr)));
     }
 
     private void cycleDriver() {
@@ -293,6 +318,7 @@ public class Launcher extends Activity {
         File u = userDir(this);
         long bytes = dirSize(jitCacheDir(this))
                 + dirSize(new File(u, "dxvk_cache"))
+                + dirSize(new File(u, "dxvk269_cache"))
                 + dirSize(new File(u, "mesa_cache"))
                 + dirSize(new File(getCacheDir(), "mesa_cache"))
                 + dirSize(new File(u, "app_process64.dxvk-cache"))
@@ -334,6 +360,9 @@ public class Launcher extends Activity {
           .append(" gpuprof=").append(p.getBoolean(PREF_GPU_PROF, false))
           .append(" fq=").append(p.getInt(PREF_FRAME_QUEUE, 1))
           .append(" tbdrSafe=").append(p.getBoolean(PREF_TBDR_SAFE, true))
+          .append(" dxvk=").append(p.getString(PREF_DXVK_VER, "1.9.2"))
+          .append(" vram=").append(p.getString(PREF_VRAM_MB, "auto"))
+          .append(" rumble=").append(p.getInt(PREF_RUMBLE, 3))
           .append(" preset=").append(p.getString(PREF_PRESET, defaultPreset()))
           .append(" fps=").append(p.getInt(PREF_FPS, defaultFps()))
           .append(" driver=").append(p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto"))
@@ -715,6 +744,39 @@ public class Launcher extends Activity {
         settingsRow6.addView(frameQueueBtn, wp);
         settingsRow6.addView(tbdrSafeBtn, wp);
         col.addView(settingsRow6);
+
+        LinearLayout settingsRow7 = new LinearLayout(this);
+        settingsRow7.setOrientation(LinearLayout.HORIZONTAL);
+        settingsRow7.setPadding(0, dp(6), 0, 0);
+        dxvkBtn = new Button(this);
+        dxvkBtn.setOnClickListener(v -> {
+            SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+            String cur = p.getString(PREF_DXVK_VER, "1.9.2");
+            String next = "2.6.9".equals(cur) ? "1.9.2" : "2.6.9";
+            p.edit().putString(PREF_DXVK_VER, next).apply();
+            updateSettingButtons();
+        });
+        vramBtn = new Button(this);
+        vramBtn.setOnClickListener(v -> {
+            SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+            String cur = p.getString(PREF_VRAM_MB, "auto");
+            String next = "auto".equals(cur) ? "2048" : "2048".equals(cur) ? "3072"
+                    : "3072".equals(cur) ? "4096" : "4096".equals(cur) ? "6144" : "auto";
+            p.edit().putString(PREF_VRAM_MB, next).apply();
+            updateSettingButtons();
+        });
+        rumbleBtn = new Button(this);
+        rumbleBtn.setOnClickListener(v -> {
+            SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+            int cur = p.getInt(PREF_RUMBLE, 3);
+            int next = (cur == 3) ? 1 : (cur == 1) ? 2 : (cur == 2) ? 0 : 3;
+            p.edit().putInt(PREF_RUMBLE, next).apply();
+            updateSettingButtons();
+        });
+        settingsRow7.addView(dxvkBtn, wp);
+        settingsRow7.addView(vramBtn, wp);
+        settingsRow7.addView(rumbleBtn, wp);
+        col.addView(settingsRow7);
         updateSettingButtons();
 
         LinearLayout toolsRow = new LinearLayout(this);
@@ -726,6 +788,7 @@ public class Launcher extends Activity {
                 File u = userDir(this);
                 deleteRecursive(jitCacheDir(this));
                 deleteRecursive(new File(u, "dxvk_cache"));
+                deleteRecursive(new File(u, "dxvk269_cache"));
                 deleteRecursive(new File(u, "mesa_cache"));
                 deleteRecursive(new File(getCacheDir(), "mesa_cache"));
                 new File(u, "app_process64.dxvk-cache").delete();
@@ -862,6 +925,11 @@ public class Launcher extends Activity {
         i.putExtra("gpu_prof", p.getBoolean(PREF_GPU_PROF, false));
         i.putExtra("frame_queue", p.getInt(PREF_FRAME_QUEUE, 1));
         i.putExtra("tbdr_safe", p.getBoolean(PREF_TBDR_SAFE, true));
+        String overrideDxvk = getIntent() != null ? getIntent().getStringExtra("dxvk_ver") : null;
+        i.putExtra("dxvk_ver", overrideDxvk != null ? overrideDxvk : p.getString(PREF_DXVK_VER, "1.9.2"));
+        i.putExtra("vram_mb", p.getString(PREF_VRAM_MB, "auto"));
+        i.putExtra("rumble_mode", p.getInt(PREF_RUMBLE, 3));
+        i.putExtra("mouse_sens", p.getFloat(PREF_MOUSE_SENS, 1.0f));
         VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, p);
         if (cd != null) {
             i.putExtra("vk_driver", "custom");
