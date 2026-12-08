@@ -350,7 +350,7 @@ public class Launcher extends Activity {
 
     private void appendDiagnosticHeader(StringBuilder sb) {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-        sb.append("=== Project Biohazard (RE Engine 2017) Diagnostic Header ===\n");
+        sb.append("=== Resident Evil 7: Biohazard (Project Biohazard) Diagnostic Header ===\n");
         boolean hasAot = Re7Activity.hasBundledAot(this);
         sb.append("App: v").append(BuildConfig.VERSION_NAME)
           .append(" (code ").append(BuildConfig.VERSION_CODE)
@@ -545,6 +545,18 @@ public class Launcher extends Activity {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(title);
+
+        TextView credit = new TextView(this);
+        credit.setText("Modified and Enhanced by XHYN_PH");
+        credit.setTextColor(Color.rgb(236, 132, 134));
+        credit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        credit.setPaintFlags(credit.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        credit.setPadding(0, dp(2), 0, dp(4));
+        credit.setOnClickListener(v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://youtube.com/@xhyn_ph"))); }
+            catch (Throwable ignored) { }
+        });
+        col.addView(credit);
 
         TextView sub = new TextView(this);
         sub.setText(getString((!BuildConfig.LAZY_JIT || Re7Activity.hasBundledAot(this)) ? R.string.subtitle_aot : R.string.subtitle_lazy, BuildConfig.VERSION_NAME));

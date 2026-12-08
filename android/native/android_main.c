@@ -791,7 +791,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) { w64_log("[android] SDL_Init: %s", SDL_GetError()); return 1; }
-    g_win = SDL_CreateWindow("Project Biohazard", 0, 0, SDL_WINDOW_FULLSCREEN);
+    g_win = SDL_CreateWindow("Resident Evil 7: Biohazard", 0, 0, SDL_WINDOW_FULLSCREEN);
     if (!g_win) { w64_log("[android] SDL_CreateWindow: %s", SDL_GetError()); return 1; }
     SDL_GetWindowSizeInPixels(g_win, &g_sw, &g_sh);
     const char *rs = getenv("W64_RENDER_SIZE");

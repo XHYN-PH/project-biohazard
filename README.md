@@ -2,21 +2,22 @@
   <img src="docs/icon_512.png" width="144" alt="Project Biohazard Icon" />
 </p>
 
-<h1 align="center">Project Biohazard</h1>
+<h1 align="center">Resident Evil 7: Biohazard — Android (Project Biohazard)</h1>
 
 <p align="center">
-  RE Engine (2017 · PC DX11 non-RT) native recompilation runtime for Android ARM64 — <strong>AOT-First</strong>.<br>
-  Based on <a href="https://github.com/zwaetschge"><strong>zwaetschge</strong></a>'s original RE Engine Android recompilation runtime. Port &amp; fork by <a href="https://github.com/XHYN-PH">XHYN-PH</a>.
+  <strong>Resident Evil 7: Biohazard</strong> (2017 · PC DX11 non-RT) native recompilation runtime for Android ARM64 — <strong>AOT-First</strong>.<br>
+  Based on <a href="https://github.com/zwaetschge"><strong>zwaetschge</strong></a>'s original RE Engine Android recompilation runtime. Modified and Enhanced by <a href="https://youtube.com/@xhyn_ph"><strong>XHYN_PH</strong></a>.
 </p>
 
 <p align="center">
   <a href="https://github.com/zwaetschge">Original Author (zwaetschge)</a> ·
-  <a href="https://github.com/XHYN-PH/project-raccoon">Project Raccoon (2019)</a> ·
+  <a href="https://github.com/XHYN-PH/project-raccoon">Resident Evil 2 (Project Raccoon)</a> ·
+  <a href="https://github.com/XHYN-PH/project-peninsula">Project Peninsula</a> ·
   <a href="https://youtube.com/@xhyn_ph">YouTube</a> ·
   <a href="https://t.me/xhynports">Telegram</a>
 </p>
 
-**Project Biohazard is an AOT-first Android port for RE Engine (2017)** built on top of the original RE Engine Android ARM64 recompilation runtime created by **[zwaetschge](https://github.com/zwaetschge)** (currently tracking upstream **`v0.3.2`**). It runs the PC **DirectX 11 non-RT** build of the 2017 RE Engine title natively on 64-bit ARM64 Android devices using Cranelift x86-64 → ARM64 recompilation and DXVK-Native Vulkan — no Wine, no Box64, and no x86 emulator.
+**Resident Evil 7: Biohazard for Android (`Project Biohazard`) is an AOT-first port** built on top of the original RE Engine Android ARM64 recompilation runtime created by **[zwaetschge](https://github.com/zwaetschge)**. It runs the PC **DirectX 11 non-RT** build natively on 64-bit ARM64 Android devices using Cranelift x86-64 → ARM64 recompilation and switchable **DXVK Native (`1.9.2` / `2.6.9-gplall`)** Vulkan — no Wine, no Box64, and no x86 emulator.
 
 > **Upstream Credit:** Virtually all of the foundational engineering behind this runtime — the clean-room `re2jit-v4` Cranelift ARM64 JIT/AOT compiler, Win64 runtime, DXVK-Native mobile TBDR & render-pass optimizations, zero-syscall `_setjmp`/`_longjmp` EH runtime, `libadrenotools` Turnip loader, and Android launcher — is the original work of **[zwaetschge](https://github.com/zwaetschge)**. **Project Biohazard exists because of his work** and stays synced with his upstream releases.
 
@@ -33,6 +34,8 @@ Project Biohazard includes everything from **[zwaetschge](https://github.com/zwa
 | Area | Details |
 | --- | --- |
 | **Build Priority** | **ARM64 AOT-first** (`--caps 7` Snapdragon 8 Gen 1/2/3/Elite & portable `--caps 0`) with `re2jit-v4` Lazy-JIT fallback and automatic AOT/overlay cache deduplication |
+| **DXVK & Async Shaders** | **Switchable DXVK `1.9.2` ↔ `2.6.9-gplall`** (`dlopen` plugins, persistent `VkPipelineCache`, allocator race & `VK_SUBOPTIMAL_KHR` fixes) + **Async Shaders** (`On (GPL+Async)` / `Async Only` / `Off`) + `dxvk.numCompilerThreads` |
+| **Thermal, ADPF & Rumble** | **Android ADPF** (`APerformanceHintManager`), `mallopt(M_PURGE, 0)` heap purging, **Dual Gamepad + Phone Haptic Rumble** (`Pad + Phone / Gamepad / Phone / Off`), **VRAM Budget** (`Auto / 2–6 GB`), and live **`⚙` Quick Settings Drawer** |
 | **RE Engine (2017) Support** | Full **`519 / 519` (`0` unimplemented)** Win64 import coverage (`SteamAppID 418370`, `WS2_32` `#12`/`#52`, `XAudio2_9`, `re7_config.ini` DX11 seeding & write guards) |
 | **Cutscenes & Videos** | Hardware-accelerated Android **`AMediaExtractor` + `AMediaCodec` → NV12** decoder reading directly from guest `IStream` (verified live on 1080p WMV FMVs at 60 fps, with 16-frame shim fallback) |
 | **Input & Latency** | Low-latency **`sync=0`** default with monotonic frame pacer (`30 / 48 / 60 FPS`), **Frame Queue (`1 / 2 / 3`, default `1`)**, SDL gamepad event batching, **dual-stick (`L` + `R`)** touch overlay, and **Android Pointer Capture** hardware mouse support |
