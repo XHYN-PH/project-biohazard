@@ -1,0 +1,273 @@
+package ch.plum.re2recomp;
+
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.os.Process;
+import android.util.DisplayMetrics;
+import android.util.Log;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.ViewGroup;
+import android.widget.RelativeLayout;
+
+import org.libsdl.app.SDLActivity;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+
+/**
+ * Runs RE Engine (2019) via Clean-Room Cranelift Lazy JIT:
+ * SDL3 hosts the Vulkan surface, input and audio; libmain.so hosts the Win64 runtime,
+ * Cranelift ARM64 JIT, WASAPI audio sink, libadrenotools Vulkan loader, and Direct3D 11 via DXVK Native.
+ */
+public class Re2Activity extends SDLActivity {
+    private PadView padView;
+    private String touchMode = "auto";
+
+    @Override protected String[] getLibraries() {
+        return new String[] { "SDL3", "main" };
+    }
+
+    static boolean hasBundledAot(android.content.Context ctx) {
+        try {
+            String[] list = ctx.getAssets().list("aot");
+            if (list != null) {
+                for (String f : list) {
+                    if (f != null && f.endsWith(".bin")) return true;
+                }
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    static void seedBundledAotCache(android.content.Context ctx, File cacheDir) {
+        if (ctx == null || cacheDir == null) return;
+        try {
+            String[] list = ctx.getAssets().list("aot");
+            if (list == null || list.length == 0) return;
+            if (!cacheDir.exists()) cacheDir.mkdirs();
+            byte[] buf = new byte[262144];
+            for (String name : list) {
+                if (name == null || !name.endsWith(".bin")) continue;
+                File out = new File(cacheDir, name);
+                long assetLen = -1;
+                try (android.content.res.AssetFileDescriptor afd = ctx.getAssets().openFd("aot/" + name)) {
+                    assetLen = afd.getLength();
+                } catch (Throwable ignored) { }
+                if (out.exists() && assetLen > 0 && out.length() >= assetLen) continue;
+                File tmp = new File(cacheDir, name + ".tmp");
+                try (InputStream is = ctx.getAssets().open("aot/" + name);
+                     FileOutputStream fos = new FileOutputStream(tmp)) {
+                    int n;
+                    while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+                }
+                if (out.exists()) out.delete();
+                if (tmp.renameTo(out)) {
+                    Log.i("RE2Recomp", "Seeded bundled ARM64 AOT bundle: " + out.getName() + " (" + (out.length() >> 20) + " MiB)");
+                }
+            }
+        } catch (Throwable t) {
+            Log.w("RE2Recomp", "seedBundledAotCache failed: " + t);
+        }
+    }
+
+    @Override protected String[] getArguments() {
+        String g = getIntent() != null ? getIntent().getStringExtra("game_dir") : null;
+        String u = getIntent() != null ? getIntent().getStringExtra("user_dir") : null;
+        String userPath = u != null ? u : Launcher.userDir(this).getAbsolutePath();
+        seedBundledAotCache(this, new File(userPath, "jit_cache"));
+        return new String[] {
+            g != null ? g : Launcher.gameDir(this).getAbsolutePath(),
+            userPath
+        };
+    }
+
+    static native void nativeSetPad(int buttons, int lt, int rt, int lx, int ly, int rx, int ry);
+    static native void nativeTap(float x, float y);
+    static native void nativeLook(float dx, float dy);
+    static native void nativeKey(int vk, boolean down);
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        if (mSurface == null) return;
+        android.content.Intent in = getIntent();
+        SharedPreferences prefs = getSharedPreferences(Launcher.PREFS, MODE_PRIVATE);
+        touchMode = (in != null && in.hasExtra("touch_mode")) ? in.getStringExtra("touch_mode") : prefs.getString(Launcher.PREF_TOUCH, "auto");
+        if (mLayout != null) {
+            mLayout.setBackgroundColor(Color.BLACK);
+            padView = new PadView(this, touchMode);
+            padView.setGameSurface(mSurface);
+            mLayout.addView(padView,
+                    new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        /* Accessible saves in Android/media/<pkg>/saves */
+        String saveDir = (in != null && in.hasExtra("save_dir")) ? in.getStringExtra("save_dir") : Launcher.saveDir(this).getAbsolutePath();
+        nativeSetenv("W64_SAVEDIR", saveDir);
+
+        /* Graphics preset, FPS cap, and performance tuning switches */
+        String preset = (in != null && in.hasExtra("gfx_preset")) ? in.getStringExtra("gfx_preset") : prefs.getString(Launcher.PREF_PRESET, "balanced");
+        int fpsCap = (in != null && in.hasExtra("fps_cap")) ? in.getIntExtra("fps_cap", 60) : prefs.getInt(Launcher.PREF_FPS, 60);
+        boolean fpsHud = (in != null && in.hasExtra("fps_hud")) ? in.getBooleanExtra("fps_hud", false) : prefs.getBoolean(Launcher.PREF_FPS_HUD, false);
+        boolean adrenoTurbo = (in != null && in.hasExtra("adreno_turbo")) ? in.getBooleanExtra("adreno_turbo", false) : prefs.getBoolean(Launcher.PREF_ADRENO_TURBO, false);
+        boolean perfLog = (in != null && in.hasExtra("perf_log")) ? in.getBooleanExtra("perf_log", true) : prefs.getBoolean(Launcher.PREF_PERF_LOG, true);
+        String cpuCores = (in != null && in.hasExtra("cpu_cores")) ? in.getStringExtra("cpu_cores") : prefs.getString(Launcher.PREF_CPU_CORES, "auto");
+        String shaderThreads = (in != null && in.hasExtra("shader_threads")) ? in.getStringExtra("shader_threads") : prefs.getString(Launcher.PREF_SHADER_THREADS, "2");
+        String aspectMode = (in != null && in.hasExtra("aspect_mode")) ? in.getStringExtra("aspect_mode") : prefs.getString(Launcher.PREF_ASPECT, "full");
+        String interlacedMode = (in != null && in.hasExtra("interlaced_mode")) ? in.getStringExtra("interlaced_mode") : prefs.getString(Launcher.PREF_INTERLACED, "auto");
+        boolean gpuProf = (in != null && in.hasExtra("gpu_prof")) ? in.getBooleanExtra("gpu_prof", false) : prefs.getBoolean(Launcher.PREF_GPU_PROF, false);
+
+        nativeSetenv("W64_GFX_PRESET", preset);
+        nativeSetenv("W64_FPS_CAP", String.valueOf(fpsCap));
+        nativeSetenv("DXVK_HUD", fpsHud ? "fps" : "");
+        nativeSetenv("RE2_ADRENO_TURBO", adrenoTurbo ? "1" : "0");
+        nativeSetenv("W64_PROF", perfLog ? "1" : "0");
+        nativeSetenv("HP_STUTTER", perfLog ? "1" : "0");
+        nativeSetenv("HP_GPU_PROF", gpuProf ? "1" : "0");
+        if ("on".equals(interlacedMode)) nativeSetenv("HP_RE2_INTERLACED", "1");
+        else if ("off".equals(interlacedMode)) nativeSetenv("HP_RE2_INTERLACED", "0");
+        else nativeSetenv("HP_RE2_INTERLACED", "");
+        if (cpuCores != null && !cpuCores.isEmpty() && !"auto".equals(cpuCores)) nativeSetenv("W64_NCPU", cpuCores);
+        else nativeSetenv("W64_NCPU", "");
+        if (shaderThreads != null && !shaderThreads.isEmpty()) nativeSetenv("HP_DXVK_ASYNC_THREADS", shaderThreads);
+        android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+        float prefHz = (float) fpsCap;
+        if (fpsCap == 48 && android.os.Build.VERSION.SDK_INT >= 23) {
+            try {
+                android.view.Display d = getWindowManager().getDefaultDisplay();
+                if (d != null) {
+                    float exactMul = 0f, maxHz = 0f;
+                    for (android.view.Display.Mode m : d.getSupportedModes()) {
+                        float hz = m.getRefreshRate();
+                        if (hz > maxHz) maxHz = hz;
+                        int r = Math.round(hz);
+                        if (r >= 48 && (r % 48 == 0)) {
+                            if (exactMul == 0f || hz < exactMul) exactMul = hz;
+                        }
+                    }
+                    if (exactMul > 0f) prefHz = exactMul;
+                    else if (maxHz >= 90f) prefHz = maxHz;
+                }
+            } catch (Throwable ignored) {}
+        }
+        lp.preferredRefreshRate = prefHz;
+        getWindow().setAttributes(lp);
+
+        /* Vulkan driver selection (Auto / Bundled Turnip / System / Custom .zip/.so) */
+        File vkTmp = new File(getCacheDir(), "adrenotools");
+        vkTmp.mkdirs();
+        nativeSetenv("RE2_VK_TEMP_DIR", vkTmp.getAbsolutePath());
+        File mesaCache = new File(getCacheDir(), "mesa_cache");
+        mesaCache.mkdirs();
+        nativeSetenv("RE2_MESA_CACHE_DIR", mesaCache.getAbsolutePath());
+        String vkMode = (in != null && in.hasExtra("vk_driver")) ? in.getStringExtra("vk_driver") : null;
+        if ("custom".equals(vkMode)) {
+            nativeSetenv("RE2_VK_DRIVER", "custom");
+            nativeSetenv("RE2_VK_DRIVER_DIR", in.getStringExtra("vk_dir"));
+            nativeSetenv("RE2_VK_DRIVER_LIB", in.getStringExtra("vk_lib"));
+            nativeSetenv("RE2_VK_DRIVER_NAME", in.getStringExtra("vk_name"));
+        } else if (vkMode != null) {
+            nativeSetenv("RE2_VK_DRIVER", vkMode);
+        } else {
+            VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, prefs);
+            if (cd != null) {
+                nativeSetenv("RE2_VK_DRIVER", "custom");
+                nativeSetenv("RE2_VK_DRIVER_DIR", cd.dirPath);
+                nativeSetenv("RE2_VK_DRIVER_LIB", cd.libName);
+                nativeSetenv("RE2_VK_DRIVER_NAME", cd.name);
+            } else {
+                nativeSetenv("RE2_VK_DRIVER", prefs.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto"));
+            }
+        }
+
+        /* Internal render resolution scaling + optional letterboxed aspect ratio (Full / 16:9 / 16:10 / 4:3) */
+        String resMode = (in != null && in.hasExtra("res_mode")) ? in.getStringExtra("res_mode") : prefs.getString(Launcher.PREF_RES, "720");
+        int aspNum = 0, aspDen = 0;
+        if ("16_9".equals(aspectMode)) { aspNum = 16; aspDen = 9; }
+        else if ("16_10".equals(aspectMode)) { aspNum = 16; aspDen = 10; }
+        else if ("4_3".equals(aspectMode)) { aspNum = 4; aspDen = 3; }
+        boolean forceAspect = aspNum > 0;
+        DisplayMetrics dm = new DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        int dispW = Math.max(dm.widthPixels, dm.heightPixels), dispH = Math.min(dm.widthPixels, dm.heightPixels);
+        int viewW = dispW, viewH = dispH;
+        if (forceAspect) {
+            if (dispW * aspDen > dispH * aspNum) {
+                viewH = dispH;
+                viewW = Math.round((float) dispH * aspNum / (float) aspDen);
+            } else if (dispW * aspDen < dispH * aspNum) {
+                viewW = dispW;
+                viewH = Math.round((float) dispW * aspDen / (float) aspNum);
+            }
+            RelativeLayout.LayoutParams slp = new RelativeLayout.LayoutParams(viewW, viewH);
+            slp.addRule(RelativeLayout.CENTER_IN_PARENT);
+            mSurface.setLayoutParams(slp);
+        } else {
+            mSurface.setLayoutParams(new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        if (!"native".equals(resMode) || forceAspect) {
+            int maxW = "540".equals(resMode) ? 960 : "900".equals(resMode) ? 1600 : "1080".equals(resMode) ? 1920 : "native".equals(resMode) ? viewW : 1280;
+            if ("4_3".equals(aspectMode) && !"native".equals(resMode)) {
+                maxW = "540".equals(resMode) ? 800 : "900".equals(resMode) ? 1200 : "1080".equals(resMode) ? 1440 : 960;
+            }
+            int sw = Math.min(viewW, maxW);
+            sw = Math.max(640, (sw / 4) * 4);
+            int sh = Math.max(360, Math.round((float) sw * viewH / viewW / 4f) * 4);
+            if ("16_9".equals(aspectMode)) {
+                if (sw == 1920) sh = 1080;
+                else if (sw == 1600) sh = 900;
+                else if (sw == 1280) sh = 720;
+                else if (sw == 960) sh = 540;
+            } else if ("16_10".equals(aspectMode)) {
+                if (sw == 1920) sh = 1200;
+                else if (sw == 1600) sh = 1000;
+                else if (sw == 1280) sh = 800;
+                else if (sw == 960) sh = 600;
+            } else if ("4_3".equals(aspectMode)) {
+                if (sw == 1440) sh = 1080;
+                else if (sw == 1200) sh = 900;
+                else if (sw == 960) sh = 720;
+                else if (sw == 800) sh = 600;
+            }
+            Log.i("RE2Recomp", "render surface " + sw + "x" + sh + " aspect=" + aspectMode + " view=" + viewW + "x" + viewH + " (display " + dispW + "x" + dispH + ")");
+            mSurface.getHolder().setFixedSize(sw, sh);
+            nativeSetenv("W64_RENDER_SIZE", sw + "x" + sh);
+        }
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        int kc = event.getKeyCode();
+        if (kc == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) nativeKey(0x1B /* VK_ESCAPE */, true);
+            else if (event.getAction() == KeyEvent.ACTION_UP) nativeKey(0x1B /* VK_ESCAPE */, false);
+            return true;
+        }
+        if ("auto".equals(touchMode) && padView != null && event.getDeviceId() > 0
+                && kc != KeyEvent.KEYCODE_VOLUME_UP && kc != KeyEvent.KEYCODE_VOLUME_DOWN && kc != KeyEvent.KEYCODE_VOLUME_MUTE) {
+            InputDevice d = event.getDevice();
+            if (d != null && ((d.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                    || (d.getSources() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)) {
+                padView.hideForGamepad();
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if ("auto".equals(touchMode) && padView != null && event.getDeviceId() > 0
+                && (event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
+            padView.hideForGamepad();
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        /* Clean native process teardown so relaunch never hits SDL single-window state */
+        Process.killProcess(Process.myPid());
+    }
+}
