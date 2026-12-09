@@ -26,6 +26,8 @@
 
 Project Biohazard brings the PC version of **Resident Evil 7: Biohazard** to Android with a launcher, touch controls and controller support. It is based on work by [zwaetschge](https://github.com/zwaetschge) and enhanced by XHYN_PH.
 
+*Why Biohazard? A nod to the game’s title, Resident Evil 7: Biohazard.*
+
 > [!NOTE]
 > **In development:** You may encounter bugs, crashes, visual issues or incomplete features. Performance varies by device and game scene.
 
