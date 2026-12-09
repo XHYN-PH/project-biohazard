@@ -24,27 +24,28 @@
 
 ## Overview
 
-Project Biohazard brings the PC version of **Resident Evil 7: Biohazard** to Android with a launcher, touch controls and controller support. It is based on work by [zwaetschge](https://github.com/zwaetschge) and enhanced by XHYN_PH.
-
-*Why Biohazard? A nod to the game’s title, Resident Evil 7: Biohazard.*
+Step into the world of **Resident Evil 7: Biohazard** on Android. **Project Biohazard** takes its name from the game’s title and brings its PC version to mobile with touch and controller support. Based on the original Android runtime by [zwaetschge](https://github.com/zwaetschge), enhanced by XHYN_PH.
 
 > [!NOTE]
-> **In development:** You may encounter bugs, crashes, visual issues or incomplete features. Performance varies by device and game scene.
+> **In development:** Gameplay has been shown, and the port remains in development. Bugs, crashes and visual problems may occur; full-game stability and device compatibility are still being worked on.
 
 > [!IMPORTANT]
 > The download does not include the game. You need your PC copy of **Resident Evil 7: Biohazard** on the **DirectX 11 non-RT** branch and its files to play.
 
-Play with **touch controls or a controller**, choose your resolution and frame rate, and adjust settings from the launcher or quick settings drawer.
+Choose your resolution and frame rate in the launcher, then play with **touch controls or a controller**.
 
 ## Screenshots
 
-<p align="center">
-  <img src="docs/screenshots/re7-mia-encounter.png" width="48%" alt="A close encounter in Resident Evil 7" />
-  <img src="docs/screenshots/re7-attic-gameplay.png" width="48%" alt="First-person gameplay in the attic" />
-  <img src="docs/screenshots/re7-mia-closeup.png" width="48%" alt="A close-up encounter in Resident Evil 7" />
-  <img src="docs/screenshots/re7-hallway-gameplay.png" width="48%" alt="Exploring a hallway in Resident Evil 7" />
-</p>
-
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/re7-mia-encounter.png" alt="A close encounter" /><br><sub>A close encounter</sub></td>
+    <td width="50%"><img src="docs/screenshots/re7-attic-gameplay.png" alt="An encounter in the attic" /><br><sub>An encounter in the attic</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/re7-mia-closeup.png" alt="A face-to-face moment" /><br><sub>A face-to-face moment</sub></td>
+    <td width="50%"><img src="docs/screenshots/re7-hallway-gameplay.png" alt="Exploring a hallway" /><br><sub>Exploring a hallway</sub></td>
+  </tr>
+</table>
 
 ## Requirements
 
@@ -68,6 +69,18 @@ Play with **touch controls or a controller**, choose your resolution and frame r
 
 The first launch may take longer while the app prepares code and graphics caches.
 
+Your game folder should look similar to this. **Keep the rest of the game files too**; this shows only the key items:
+
+```text
+Resident Evil 7/
+├── re7.exe
+├── re_chunk_000.pak
+├── patch files, if present
+└── ...
+```
+
+Use the **DirectX 11 non-RT** PC branch when preparing your game files.
+
 ## What are JIT and AOT?
 
 Both methods prepare the PC game's code to run on your Android device:
@@ -79,10 +92,11 @@ For the easiest setup, download the **Lazy JIT APK** and import your own game fi
 
 ## Known issues
 
-- **Non-Adreno GPU compatibility** needs more testing; some devices may not start or may show graphical issues.
-- **Stutters and performance** can vary by device, driver, settings and whether caches are warm.
+- **Reported ·** [Black TV video and graphics glitches](https://github.com/XHYN-PH/project-biohazard/issues/1); a runtime log is needed to investigate.
+- **Needs testing ·** Non-Adreno GPU compatibility; some devices may not start or may show graphical issues.
+- **Known limitation ·** Stutters and performance vary by device, driver, settings and cache state.
 
-These projects are in development. Fixes and refinements are planned for future updates; progress depends on reproducing and diagnosing each issue.
+Fixes and refinements are planned for future updates; progress depends on reproducing and diagnosing each issue.
 
 ## Report a problem
 
