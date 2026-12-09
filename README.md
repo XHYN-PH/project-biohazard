@@ -34,6 +34,16 @@ Project Biohazard brings the PC version of **Resident Evil 7: Biohazard** to And
 
 Play with **touch controls or a controller**, choose your resolution and frame rate, and adjust settings from the launcher or quick settings drawer.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/re7-mia-encounter.png" width="48%" alt="A close encounter in Resident Evil 7" />
+  <img src="docs/screenshots/re7-attic-gameplay.png" width="48%" alt="First-person gameplay in the attic" />
+  <img src="docs/screenshots/re7-mia-closeup.png" width="48%" alt="A close-up encounter in Resident Evil 7" />
+  <img src="docs/screenshots/re7-hallway-gameplay.png" width="48%" alt="Exploring a hallway in Resident Evil 7" />
+</p>
+
+
 ## Requirements
 
 - An **ARM64 Android device** running **Android 10 or newer**.
@@ -65,51 +75,12 @@ Both methods prepare the PC game's code to run on your Android device:
 
 For the easiest setup, download the **Lazy JIT APK** and import your own game files.
 
-## Screenshots
-
-<p align="center">
-  <img src="docs/screenshots/re7-mia-encounter.png" width="48%" alt="A close encounter in Resident Evil 7" />
-  <img src="docs/screenshots/re7-attic-gameplay.png" width="48%" alt="First-person gameplay in the attic" />
-  <img src="docs/screenshots/re7-mia-closeup.png" width="48%" alt="A close-up encounter in Resident Evil 7" />
-  <img src="docs/screenshots/re7-hallway-gameplay.png" width="48%" alt="Exploring a hallway in Resident Evil 7" />
-</p>
-
 ## Known issues
 
 - **Non-Adreno GPU compatibility** needs more testing; some devices may not start or may show graphical issues.
 - **Stutters and performance** can vary by device, driver, settings and whether caches are warm.
 
 These projects are in development. Fixes and refinements are planned for future updates; progress depends on reproducing and diagnosing each issue.
-
-## Frequently asked questions
-
-<details>
-<summary><strong>Where do I get the game files?</strong></summary>
-
-Use your own PC installation of the game. The APK does not include the game files. For the required files and version, see **Requirements** above.
-
-</details>
-
-<details>
-<summary><strong>Why is the first launch or a new area slow?</strong></summary>
-
-The Lazy JIT APK prepares game code and graphics as needed and stores caches for later. New content can still cause pauses while it is prepared; performance varies by device.
-
-</details>
-
-<details>
-<summary><strong>Which graphics driver should I use?</strong></summary>
-
-Start with the launcher's default or automatic selection. On supported Adreno devices, a compatible custom Turnip driver is another option. Turnip is not a driver for Mali, Immortalis or Xclipse GPUs; those devices use their own compatible Vulkan driver and have limited testing.
-
-</details>
-
-<details>
-<summary><strong>Will my saves stay when I update?</strong></summary>
-
-A normal in-place update can retain app data when Android accepts the update with the same package and signing certificate. Back up your saves before reinstalling, switching builds or deleting the app. Uninstalling may remove app data.
-
-</details>
 
 ## Report a problem
 
