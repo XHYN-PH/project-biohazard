@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/XHYN-PH/project-biohazard/releases/latest"><img src="https://img.shields.io/github/v/release/XHYN-PH/project-biohazard?label=Release&amp;color=green" alt="Latest release" /></a>
+  <img src="https://img.shields.io/badge/Status-In%20Development-yellow" alt="In development" />
   <img src="https://img.shields.io/badge/Android-10%2B-green" alt="Android 10 or newer" />
   <img src="https://img.shields.io/badge/Architecture-ARM64--v8a-blue" alt="ARM64 architecture" />
   <img src="https://img.shields.io/badge/Graphics-DXVK%20%2F%20Vulkan-orange" alt="DXVK / Vulkan graphics" />
@@ -25,6 +26,9 @@
 
 Project Biohazard brings the PC version of **Resident Evil 7: Biohazard** to Android with a launcher, touch controls and controller support. It is based on work by [zwaetschge](https://github.com/zwaetschge) and enhanced by XHYN_PH.
 
+> [!NOTE]
+> **In development:** You may encounter bugs, crashes, visual issues or incomplete features. Performance varies by device and game scene.
+
 > [!IMPORTANT]
 > The download does not include the game. You need your PC copy of **Resident Evil 7: Biohazard** on the **DirectX 11 non-RT** branch and its files to play.
 
@@ -37,7 +41,8 @@ Play with **touch controls or a controller**, choose your resolution and frame r
 - Your PC copy of **Resident Evil 7: Biohazard** on the **DirectX 11 non-RT** branch, including re7.exe, re_chunk_000.pak, and the matching game files and patches.
 - Enough free space for the game files and generated caches.
 
-Compatibility and performance depend on your device, driver and graphics settings.
+> [!WARNING]
+> **Non-Adreno GPUs:** Most testing so far has been on Adreno devices. Mali, Immortalis, Xclipse and other GPUs have limited testing and may not run the game correctly—or at all. Expect possible graphical problems, crashes or low performance. Turnip drivers are for supported Adreno devices.
 
 ## Get started
 
@@ -47,6 +52,15 @@ Compatibility and performance depend on your device, driver and graphics setting
 4. Wait for the import to finish, adjust settings if needed, and tap **Play**.
 
 The first launch may take longer while the app prepares code and graphics caches.
+
+## What are JIT and AOT?
+
+Both methods prepare the PC game's code to run on your Android device:
+
+- **JIT (Just-in-Time):** The downloadable Lazy APK prepares code on your device as needed while you play and saves a cache for later. The first run can have pauses as new code is prepared.
+- **AOT (Ahead-of-Time):** You build a separate APK using your own PC game files, preparing code before playing. This can reduce pauses from code preparation, though it does not eliminate every stall. Building it requires a computer and the steps in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+For the easiest setup, download the **Lazy JIT APK** and import your own game files.
 
 ## Screenshots
 
