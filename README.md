@@ -38,12 +38,12 @@ Choose your resolution and frame rate in the launcher, then play with **touch co
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/re7-mia-encounter.png" alt="A close encounter" /><br><sub>A close encounter</sub></td>
-    <td width="50%"><img src="docs/screenshots/re7-attic-gameplay.png" alt="An encounter in the attic" /><br><sub>An encounter in the attic</sub></td>
+    <td width="50%"><img src="docs/screenshots/re7-mia-encounter.png" alt="A close encounter" /><br><sub></sub></td>
+    <td width="50%"><img src="docs/screenshots/re7-attic-gameplay.png" alt="An encounter in the attic" /><br><sub></sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/re7-mia-closeup.png" alt="A face-to-face moment" /><br><sub>A face-to-face moment</sub></td>
-    <td width="50%"><img src="docs/screenshots/re7-hallway-gameplay.png" alt="Exploring a hallway" /><br><sub>Exploring a hallway</sub></td>
+    <td width="50%"><img src="docs/screenshots/re7-mia-closeup.png" alt="A face-to-face moment" /><br><sub></sub></td>
+    <td width="50%"><img src="docs/screenshots/re7-hallway-gameplay.png" alt="Exploring a hallway" /><br><sub></sub></td>
   </tr>
 </table>
 
