@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/XHYN-PH/project-biohazard/releases/latest"><img src="https://img.shields.io/badge/Download-v0.3.5-2ea44f?style=for-the-badge" alt="Download v0.3.5" /></a> ·
+  <a href="https://github.com/XHYN-PH/project-biohazard/releases/latest"><strong>Download v0.3.5</strong></a> ·
   <a href="https://discord.gg/C6x8ZXBjvg"><strong>Discord</strong></a> ·
   <a href="https://youtube.com/@xhyn_ph"><strong>YouTube</strong></a>
 </p>
@@ -28,21 +28,13 @@ Project Biohazard brings the PC version of **Resident Evil 7: Biohazard** to And
 > [!IMPORTANT]
 > The download does not include the game. You need your PC copy of **Resident Evil 7: Biohazard** on the **DirectX 11 non-RT** branch and its files to play.
 
-## Features
-
-| Feature | What you get |
-| --- | --- |
-| **Controls** | On-screen controls, physical controller support and a quick settings drawer. |
-| **Display** | Resolution, frame rate and graphics settings in the launcher. |
-| **Graphics drivers** | Vulkan driver selection, including custom drivers on supported devices. |
-| **Bring your own game** | Import your PC game folder or a ZIP data pack from the launcher. |
-| **Diagnostics** | Access runtime logs to help troubleshoot problems. |
+Play with **touch controls or a controller**, choose your resolution and frame rate, and adjust settings from the launcher or quick settings drawer.
 
 ## Requirements
 
 - An **ARM64 Android device** running **Android 10 or newer**.
 - A Vulkan-capable GPU. Graphics-driver support varies by device.
-- your PC copy of **Resident Evil 7: Biohazard** on the **DirectX 11 non-RT** branch, including re7.exe, re_chunk_000.pak, and the matching game files and patches.
+- Your PC copy of **Resident Evil 7: Biohazard** on the **DirectX 11 non-RT** branch, including re7.exe, re_chunk_000.pak, and the matching game files and patches.
 - Enough free space for the game files and generated caches.
 
 Compatibility and performance depend on your device, driver and graphics settings.
@@ -55,6 +47,15 @@ Compatibility and performance depend on your device, driver and graphics setting
 4. Wait for the import to finish, adjust settings if needed, and tap **Play**.
 
 The first launch may take longer while the app prepares code and graphics caches.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/re7-mia-encounter.png" width="48%" alt="A close encounter in Resident Evil 7" />
+  <img src="docs/screenshots/re7-attic-gameplay.png" width="48%" alt="First-person gameplay in the attic" />
+  <img src="docs/screenshots/re7-mia-closeup.png" width="48%" alt="A close-up encounter in Resident Evil 7" />
+  <img src="docs/screenshots/re7-hallway-gameplay.png" width="48%" alt="Exploring a hallway in Resident Evil 7" />
+</p>
 
 ## Help
 
